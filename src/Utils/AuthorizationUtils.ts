@@ -13,6 +13,9 @@ import { isExpectedError } from "../Metrics/ErrorClassification";
 import { scenarioMonitor } from "../Metrics/ScenarioMonitor";
 import { trace, traceFailure, traceStart, traceSuccess } from "../Shared/Telemetry/TelemetryProcessor";
 import { UserContext, userContext } from "../UserContext";
+import { getMsalInstance } from "./MsalUtils";
+
+export { getMsalInstance, getPostLogoutRedirectUrl, getRedirectBridgeUrl } from "./MsalUtils";
 
 export function getAuthorizationHeader(): ViewModels.AuthorizationTokenHeaderMetadata {
   if (userContext.authType === AuthType.EncryptedToken) {
@@ -49,46 +52,6 @@ export function decryptJWTToken(token: string) {
   );
 
   return JSON.parse(tokenPayload);
-}
-
-export function getRedirectBridgeUrl(): string {
-  if (process.env.NODE_ENV === "development") {
-    return "https://dataexplorer-dev.azurewebsites.net/redirectBridge.html";
-  }
-  const basePath = window.location.pathname.startsWith("/mpac/") ? "/mpac" : "";
-  return `${window.location.origin}${basePath}/redirectBridge.html`;
-}
-
-export function getPostLogoutRedirectUrl(): string {
-  if (process.env.NODE_ENV === "development") {
-    return "https://dataexplorer-dev.azurewebsites.net/hostedExplorer.html";
-  }
-  const basePath = window.location.pathname.startsWith("/mpac/") ? "/mpac" : "";
-  return `${window.location.origin}${basePath}`;
-}
-
-export async function getMsalInstance() {
-  // Compute the redirect bridge URL for MSAL v5 COOP handling
-  const redirectBridgeUrl = getRedirectBridgeUrl();
-
-  const msalConfig: msal.Configuration = {
-    cache: {
-      cacheLocation: "localStorage",
-    },
-    auth: {
-      authority: `${configContext.AAD_ENDPOINT}organizations`,
-      clientId: "203f1145-856a-4232-83d4-a43568fba23d",
-      // MSAL v5 requires redirect bridge for popup/silent flows
-      redirectUri: redirectBridgeUrl,
-    },
-  };
-
-  const msalInstance = new msal.PublicClientApplication(msalConfig);
-  // v3+ requires explicit initialization before using MSAL APIs
-  await msalInstance.initialize();
-  // Handle any redirect response (e.g., after logoutRedirect) to clear interaction state
-  await msalInstance.handleRedirectPromise();
-  return msalInstance;
 }
 
 export async function acquireMsalTokenForAccount(

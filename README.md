@@ -47,6 +47,35 @@ The Cosmos emulator currently only runs in Windows environments. You can still d
 - Visit: https://ms.portal.azure.com/?dataExplorerSource=https%3A%2F%2Flocalhost%3A1234%2Fexplorer.html
 - You may have to manually visit https://localhost:1234/explorer.html first and click through any SSL certificate warnings
 
+### Reverse ETL workspace discovery (opt-in)
+
+Add `feature.enableReverseEtl=true` to the Explorer URL (the `dataExplorerSource`
+iframe URL when using Azure Portal). For example:
+`https://localhost:1234/hostedExplorer.html?feature.enableReverseEtl=true`.
+For a public-cloud NoSQL account, open a container's **...** menu and select
+**Reverse ETL**. The shared right pane provides **Fetch Fabric workspaces** and
+a bottom **Close** button. This milestone only lists workspace names and IDs;
+it does not configure a destination or transfer data.
+
+Standalone Explorer requires Microsoft Entra sign-in; Portal uses the current
+account/tenant hints and the existing MSAL client. Both first attempt silent
+session reuse for `https://api.fabric.microsoft.com/Workspace.Read.All`, not reuse
+of an ARM or Cosmos token. If interaction is required, **Authorize Fabric** opens
+the existing MSAL popup flow. Consent, MFA, popup restrictions, or iframe cookie
+policies may prevent silent SSO.
+
+Because Data Explorer is a first-party application, user or admin consent is not
+enough: Fabric must preauthorize the Explorer client for these delegated scopes.
+Until that is deployed, token requests fail with `AADSTS65002`. See
+[docs/reverse-etl-fabric-fpa-plan.md](docs/reverse-etl-fabric-fpa-plan.md).
+Emulator, embedded Fabric, sovereign clouds, and connection-string-only sessions
+are not supported. The list includes all accessible workspaces in the current
+tenant, including personal workspaces, and follows all pagination tokens.
+Errors are shown in the pane; throttling responses display the retry delay when
+provided. Closing the pane cancels outstanding workspace requests.
+
+API reference: [List workspaces](https://learn.microsoft.com/en-us/rest/api/fabric/core/workspaces/list-workspaces).
+
 ### Testing
 
 #### Unit Tests

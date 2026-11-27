@@ -1,6 +1,18 @@
 import { extractFeatures, hasFlag } from "./extractFeatures";
 
 describe("extractFeatures", () => {
+  it("keeps Reverse ETL opt-in", () => {
+    expect(extractFeatures(new URLSearchParams()).enableReverseEtl).toBe(false);
+  });
+
+  it.each(["feature.enableReverseEtl", "enableReverseEtl", "feature.ENABLEREVERSEETL"])(
+    "reads the Reverse ETL flag via %s",
+    (key) => {
+      expect(extractFeatures(new URLSearchParams({ [key]: "true" })).enableReverseEtl).toBe(true);
+      expect(extractFeatures(new URLSearchParams({ [key]: "false" })).enableReverseEtl).toBe(false);
+    },
+  );
+
   it("enables Cosmos DB Shell by default", () => {
     expect(extractFeatures(new URLSearchParams()).enableCosmosDBShell).toBe(true);
   });

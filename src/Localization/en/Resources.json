@@ -38,6 +38,26 @@
     "off": "Off",
     "preview": "Preview"
   },
+  "reverseEtl": {
+    "title": "Reverse ETL",
+    "source": "Source: {{databaseId}} / {{containerId}}",
+    "description": "Discover Microsoft Fabric workspaces using your signed-in account. No data is transferred.",
+    "fetchWorkspaces": "Fetch Fabric workspaces",
+    "signIn": "Authorize Fabric",
+    "loading": "Fetching Fabric workspaces...",
+    "workspaces": "Fabric workspaces",
+    "empty": "No Fabric workspaces are available in your current tenant.",
+    "authenticationRequired": "Fabric authorization requires interaction. Select Authorize Fabric to continue with your signed-in account. You may need to grant consent or complete sign-in.",
+    "sessionUnavailable": "The current signed-in account or tenant could not be identified. Sign in to Data Explorer with Microsoft Entra ID and try again.",
+    "accountMismatch": "Fabric authorization returned a different account or tenant. Use the same account and tenant as Data Explorer.",
+    "unsupported": "Reverse ETL workspace discovery is available for NoSQL accounts in the public-cloud Azure Portal and Microsoft Entra-authenticated standalone Data Explorer.",
+    "requestFailed": "Unable to fetch Fabric workspaces (HTTP {{status}}).",
+    "forbidden": "Fabric denied access. Verify Workspace.Read.All consent and your access to Fabric in this tenant.",
+    "throttled": "Fabric is throttling requests. Wait before trying again.",
+    "retryAfter": "Fabric is throttling requests. Try again after {{seconds}} seconds.",
+    "invalidResponse": "Fabric returned an invalid workspace response.",
+    "failed": "Unable to fetch Fabric workspaces. {{message}}"
+  },
   "resourceTree": {
     "sortAscending": "Sort databases in ascending order",
     "sortDescending": "Sort databases in descending order"

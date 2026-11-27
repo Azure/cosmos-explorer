@@ -33,6 +33,7 @@ export type Features = {
   readonly enablePriorityBasedExecution: boolean;
   readonly disableConnectionStringLogin: boolean;
   readonly enableContainerCopy: boolean;
+  readonly enableReverseEtl: boolean;
   readonly enableCloudShell: boolean;
   readonly enableCosmosDBShell: boolean;
   readonly enableRestoreContainer: boolean; // only for Fabric
@@ -101,6 +102,7 @@ export function extractFeatures(given = new URLSearchParams(window.location.sear
     enablePriorityBasedExecution: "true" === get("enableprioritybasedexecution"),
     disableConnectionStringLogin: "true" === get("disableconnectionstringlogin"),
     enableContainerCopy: "true" === get("enablecontainercopy"),
+    enableReverseEtl: "true" === get("enablereverseetl"),
     enableRestoreContainer: "true" === get("enablerestorecontainer"),
     enableCloudShell: true,
     enableCosmosDBShell: "true" === get("enablecosmosdbshell", "true"),

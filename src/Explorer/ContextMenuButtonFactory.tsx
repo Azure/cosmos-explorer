@@ -7,6 +7,8 @@ import {
   AddGlobalSecondaryIndexPanelProps,
 } from "Explorer/Panes/AddGlobalSecondaryIndexPanel/AddGlobalSecondaryIndexPanel";
 import { useDatabases } from "Explorer/useDatabases";
+import { ReverseEtlPanel } from "Explorer/Panes/ReverseEtlPanel";
+import { isReverseEtlSupported } from "Utils/FabricWorkspaces";
 import { Keys, t } from "Localization";
 import { isFabric, isFabricNative, openRestoreContainerDialog } from "Platform/Fabric/FabricUtil";
 import React from "react";
@@ -165,6 +167,23 @@ export const createCollectionContextMenuButton = (
         selectedCollection && selectedCollection.onNewTriggerClick(selectedCollection, undefined);
       },
       label: t(Keys.contextMenu.newTrigger),
+    });
+  }
+
+  if ((userContext.features.enableReverseEtl || extractFeatures().enableReverseEtl) && isReverseEtlSupported()) {
+    items.push({
+      label: t("reverseEtl.title"),
+      onClick: (lastFocusedElement?: React.RefObject<HTMLElement>) => {
+        // The ellipsis is hidden when not hovered; its tree item remains focusable.
+        const treeItem = lastFocusedElement?.current?.closest<HTMLElement>('[role="treeitem"]');
+        useSidePanel.getState().getRef = treeItem ? { current: treeItem } : lastFocusedElement;
+        useSidePanel
+          .getState()
+          .openSidePanel(
+            t("reverseEtl.title"),
+            <ReverseEtlPanel databaseId={selectedCollection.databaseId} containerId={selectedCollection.id()} />,
+          );
+      },
     });
   }
 
