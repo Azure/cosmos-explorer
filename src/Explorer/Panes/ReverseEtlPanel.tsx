@@ -1,16 +1,88 @@
-import { Button, MessageBar, MessageBarBody, Spinner, Text } from "@fluentui/react-components";
-import { logError } from "Common/Logger";
+import { Button, Field, Input, MessageBar, MessageBarBody, Radio, RadioGroup, Text } from "@fluentui/react-components";
 import { stringifyError } from "Common/stringifyError";
+import { ReverseEtlApiChecks } from "Explorer/Panes/ReverseEtlApiChecks";
 import { CosmosFluentProvider } from "Explorer/Theme/ThemeUtil";
 import { t } from "Localization/t";
 import {
-  acquireFabricToken,
-  FabricAuthenticationRequiredError,
-  FabricWorkspace,
-  listFabricWorkspaces,
+  clearTestToken,
+  FabricEnvironment,
+  getFabricEnvironment,
+  getTestTokenExpiry,
+  isTestTokenAllowed,
+  setFabricEnvironment,
+  setTestToken,
+  TokenResource,
 } from "Utils/FabricWorkspaces";
 import { useSidePanel } from "hooks/useSidePanel";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useState } from "react";
+
+const tokenResources = (): { resource: TokenResource; label: string; audience: string }[] => [
+  { resource: "fabric", label: t("reverseEtl.testTokenFabricLabel"), audience: "https://api.fabric.microsoft.com" },
+  { resource: "storage", label: t("reverseEtl.testTokenStorageLabel"), audience: "https://storage.azure.com" },
+];
+
+const TestTokenField: React.FC<{ resource: TokenResource; label: string; audience: string }> = ({
+  resource,
+  label,
+  audience,
+}) => {
+  const [input, setInput] = useState("");
+  const [expiry, setExpiry] = useState<Date | undefined>(() => getTestTokenExpiry(resource));
+  const [error, setError] = useState<string>();
+
+  const apply = (): void => {
+    try {
+      setExpiry(setTestToken(resource, input));
+      setError(undefined);
+    } catch (tokenError) {
+      setError(tokenError instanceof Error ? tokenError.message : stringifyError(tokenError));
+    }
+    setInput("");
+  };
+
+  if (expiry) {
+    return (
+      <MessageBar intent="warning" layout="multiline">
+        <MessageBarBody>
+          {t("reverseEtl.usingTestToken", { label, time: expiry.toLocaleTimeString() })}{" "}
+          <Button
+            size="small"
+            appearance="transparent"
+            onClick={() => {
+              clearTestToken(resource);
+              setExpiry(undefined);
+            }}
+          >
+            {t("reverseEtl.clearTestToken")}
+          </Button>
+        </MessageBarBody>
+      </MessageBar>
+    );
+  }
+
+  return (
+    <Field
+      label={label}
+      size="small"
+      hint={t("reverseEtl.testTokenCommand", { resource: audience })}
+      validationMessage={error}
+    >
+      <div style={{ display: "flex", gap: 8 }}>
+        <Input
+          type="password"
+          size="small"
+          autoComplete="off"
+          style={{ flexGrow: 1 }}
+          value={input}
+          onChange={(_, data) => setInput(data.value)}
+        />
+        <Button size="small" disabled={!input.trim()} onClick={apply}>
+          {t("reverseEtl.useTestToken")}
+        </Button>
+      </div>
+    </Field>
+  );
+};
 
 export interface ReverseEtlPanelProps {
   databaseId: string;
@@ -20,91 +92,46 @@ export interface ReverseEtlPanelProps {
 export const ReverseEtlPanel: React.FC<ReverseEtlPanelProps> = ({ databaseId, containerId }) => {
   const isOpen = useSidePanel((state) => state.isOpen);
   const closeSidePanel = useSidePanel((state) => state.closeSidePanel);
-  const [workspaces, setWorkspaces] = useState<FabricWorkspace[]>();
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string>();
-  const [authenticationRequired, setAuthenticationRequired] = useState(false);
-  const pendingRequest = useRef<AbortController>();
-
-  useEffect(() => {
-    setWorkspaces(undefined);
-    setError(undefined);
-    setAuthenticationRequired(false);
-    setLoading(false);
-    return () => pendingRequest.current?.abort();
-  }, [databaseId, containerId, isOpen]);
-
-  const fetchWorkspaces = async (interactive = false): Promise<void> => {
-    if (pendingRequest.current && !pendingRequest.current.signal.aborted) {
-      return;
-    }
-    const controller = new AbortController();
-    pendingRequest.current = controller;
-    setLoading(true);
-    setError(undefined);
-    setWorkspaces(undefined);
-    setAuthenticationRequired(false);
-    try {
-      const token = await acquireFabricToken(interactive);
-      if (controller.signal.aborted) {
-        return;
-      }
-      const result = await listFabricWorkspaces(token, controller.signal);
-      if (!controller.signal.aborted) {
-        setWorkspaces(result);
-      }
-    } catch (fetchError) {
-      if (!controller.signal.aborted) {
-        const message = fetchError instanceof Error ? fetchError.message : stringifyError(fetchError);
-        setError(t("reverseEtl.failed", { message }));
-        setAuthenticationRequired(fetchError instanceof FabricAuthenticationRequiredError);
-        logError(message, "ReverseEtlPanel");
-      }
-    } finally {
-      if (!controller.signal.aborted) {
-        setLoading(false);
-        pendingRequest.current = undefined;
-      }
-    }
-  };
+  const [environment, setEnvironment] = useState<FabricEnvironment>(getFabricEnvironment);
 
   return (
     <CosmosFluentProvider className="panelFormWrapper">
       <div className="panelMainContent">
         <p>{t("reverseEtl.source", { databaseId, containerId })}</p>
         <p>{t("reverseEtl.description")}</p>
-        <Button appearance="primary" disabled={loading} onClick={() => fetchWorkspaces()}>
-          {t("reverseEtl.fetchWorkspaces")}
-        </Button>
-        {loading && <Spinner size="small" label={t("reverseEtl.loading")} />}
-        {error && (
-          <MessageBar intent="error" role="alert" layout="multiline">
-            <MessageBarBody>{error}</MessageBarBody>
-          </MessageBar>
+        {isTestTokenAllowed() && (
+          <section aria-label={t("reverseEtl.testTokenTitle")}>
+            <Text weight="semibold" block>
+              {t("reverseEtl.testTokenTitle")}
+            </Text>
+            <Text size={200} block>
+              {t("reverseEtl.testTokenHint")}
+            </Text>
+            <Field label={t("reverseEtl.environmentLabel")} size="small">
+              <RadioGroup
+                value={environment}
+                onChange={(_, data) => {
+                  const next = data.value as FabricEnvironment;
+                  setFabricEnvironment(next);
+                  setEnvironment(next);
+                }}
+              >
+                <Radio value="prod" label={t("reverseEtl.environmentProd")} />
+                <Radio value="msit" label={t("reverseEtl.environmentMsit")} />
+              </RadioGroup>
+            </Field>
+            {tokenResources().map((item) => (
+              <TestTokenField key={item.resource} {...item} />
+            ))}
+          </section>
         )}
-        {authenticationRequired && (
-          <Button disabled={loading} onClick={() => fetchWorkspaces(true)}>
-            {t("reverseEtl.signIn")}
-          </Button>
-        )}
-        {workspaces && (
-          <div aria-live="polite">
-            {workspaces.length === 0 ? (
-              <p>{t("reverseEtl.empty")}</p>
-            ) : (
-              <ul aria-label={t("reverseEtl.workspaces")} style={{ paddingLeft: 20, overflowWrap: "anywhere" }}>
-                {workspaces.map((workspace) => (
-                  <li key={workspace.id}>
-                    <Text weight="semibold" block>
-                      {workspace.displayName}
-                    </Text>
-                    <Text block>{workspace.id}</Text>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        )}
+        {/* Remount on environment change: IDs from one Fabric ring don't exist in the other. */}
+        <ReverseEtlApiChecks
+          key={`${databaseId}/${containerId}/${environment}`}
+          isOpen={isOpen}
+          databaseId={databaseId}
+          containerId={containerId}
+        />
       </div>
       <div className="panelFooter">
         <Button onClick={closeSidePanel}>{t("common.close")}</Button>

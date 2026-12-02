@@ -47,34 +47,58 @@ The Cosmos emulator currently only runs in Windows environments. You can still d
 - Visit: https://ms.portal.azure.com/?dataExplorerSource=https%3A%2F%2Flocalhost%3A1234%2Fexplorer.html
 - You may have to manually visit https://localhost:1234/explorer.html first and click through any SSL certificate warnings
 
-### Reverse ETL workspace discovery (opt-in)
+### Reverse ETL API checks (opt-in)
 
 Add `feature.enableReverseEtl=true` to the Explorer URL (the `dataExplorerSource`
 iframe URL when using Azure Portal). For example:
 `https://localhost:1234/hostedExplorer.html?feature.enableReverseEtl=true`.
 For a public-cloud NoSQL account, open a container's **...** menu and select
-**Reverse ETL**. The shared right pane provides **Fetch Fabric workspaces** and
-a bottom **Close** button. This milestone only lists workspace names and IDs;
-it does not configure a destination or transfer data.
+**Reverse ETL**. The pane has one button per Fabric or OneLake API that Reverse
+ETL needs, grouped in the order the feature uses them: workspace and source,
+column data types, Cosmos DB connection, and copy job. Each button shows the
+delegated scope it exercises, and a green check with a short result or the
+HTTP error and request ID. Dropdowns appear when a step needs a selection
+(workspace, lakehouse or warehouse, table, connection credential). No data is
+copied into the container.
+
+The create checks make real items named `Reverse ETL test …` in the selected
+workspace (a Cosmos DB connection and a copy job); use the matching delete
+checks to remove them. **Update copy job definition** configures the test copy
+job as a one-off batch upsert of the selected lakehouse table into this
+container, through a Cosmos DB connection whose host matches this account, so
+**Run now** writes real documents. **Get copy job definition** shows the
+decoded definition of any copy job in the workspace, for example one set up in
+the Fabric UI. Column data types come from the OneLake table API,
+which only accepts Azure Storage tokens; all other checks use a Fabric token.
+Schedules aren't covered yet.
 
 Standalone Explorer requires Microsoft Entra sign-in; Portal uses the current
 account/tenant hints and the existing MSAL client. Both first attempt silent
-session reuse for `https://api.fabric.microsoft.com/Workspace.Read.All`, not reuse
-of an ARM or Cosmos token. If interaction is required, **Authorize Fabric** opens
-the existing MSAL popup flow. Consent, MFA, popup restrictions, or iframe cookie
-policies may prevent silent SSO.
+session reuse, not reuse of an ARM or Cosmos token. If interaction is required,
+**Authorize** opens the existing MSAL popup flow.
 
 Because Data Explorer is a first-party application, user or admin consent is not
-enough: Fabric must preauthorize the Explorer client for these delegated scopes.
-Until that is deployed, token requests fail with `AADSTS65002`. See
+enough: Fabric (and Azure Storage, for OneLake) must preauthorize the Explorer
+client for these delegated scopes. Until that is deployed, token requests fail
+with `AADSTS65002`. See
 [docs/reverse-etl-fabric-fpa-plan.md](docs/reverse-etl-fabric-fpa-plan.md).
-Emulator, embedded Fabric, sovereign clouds, and connection-string-only sessions
-are not supported. The list includes all accessible workspaces in the current
-tenant, including personal workspaces, and follows all pagination tokens.
-Errors are shown in the pane; throttling responses display the retry delay when
-provided. Closing the pane cancels outstanding workspace requests.
 
-API reference: [List workspaces](https://learn.microsoft.com/en-us/rest/api/fabric/core/workspaces/list-workspaces).
+To test before then, run the dev server (`npm start`): development builds show
+**Development: test tokens** fields in the pane. Paste tokens from
+`az account get-access-token --resource https://api.fabric.microsoft.com --query accessToken -o tsv`
+and
+`az account get-access-token --resource https://storage.azure.com --query accessToken -o tsv`.
+Each token must have the matching audience and not be expired; it is kept in
+memory only and is used instead of sign-in until it expires (about an hour),
+you clear it, or the page reloads. The fields are compiled out of production
+builds. The same section has a **Fabric environment** switch, which defaults to
+**MSIT** in development builds: every call goes to `msitapi.fabric.microsoft.com`
+and `msit-onelake.table.fabric.microsoft.com`. Choose **Production** to use the
+production hosts instead. The same tokens work for both. Production builds always
+use production.
+
+Emulator, embedded Fabric, sovereign clouds, and connection-string-only sessions
+are not supported. Closing the pane cancels outstanding requests.
 
 ### Testing
 

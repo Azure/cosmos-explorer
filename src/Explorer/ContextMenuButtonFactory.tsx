@@ -182,6 +182,7 @@ export const createCollectionContextMenuButton = (
           .openSidePanel(
             t("reverseEtl.title"),
             <ReverseEtlPanel databaseId={selectedCollection.databaseId} containerId={selectedCollection.id()} />,
+            "600px",
           );
       },
     });

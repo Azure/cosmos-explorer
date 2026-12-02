@@ -5,8 +5,101 @@ import { t } from "Localization/t";
 import { userContext } from "UserContext";
 import { getMsalInstance } from "Utils/MsalUtils";
 
-const fabricEndpoint = "https://api.fabric.microsoft.com/v1/workspaces";
-const fabricScope = "https://api.fabric.microsoft.com/Workspace.Read.All";
+export type FabricEnvironment = "prod" | "msit";
+
+// MSIT is Microsoft's internal Fabric ring; it accepts the same token audiences as production.
+const fabricEndpoints: Record<FabricEnvironment, { api: string; oneLake: string }> = {
+  prod: {
+    api: "https://api.fabric.microsoft.com/v1",
+    oneLake: "https://onelake.table.fabric.microsoft.com/delta",
+  },
+  msit: {
+    api: "https://msitapi.fabric.microsoft.com/v1",
+    oneLake: "https://msit-onelake.table.fabric.microsoft.com/delta",
+  },
+};
+
+// Development builds start on MSIT, where the test workspaces live; production builds always use production.
+let selectedEnvironment: FabricEnvironment = "msit";
+
+export type TokenResource = "fabric" | "storage";
+
+// Phase 1 delegated scopes from docs/reverse-etl-fabric-fpa-plan.md (no schedules).
+const resources: Record<TokenResource, { audience: string; scopes: string[] }> = {
+  fabric: {
+    audience: "https://api.fabric.microsoft.com",
+    scopes: [
+      "Workspace.Read.All",
+      "Lakehouse.Read.All",
+      "Warehouse.Read.All",
+      "Connection.ReadWrite.All",
+      "CopyJob.ReadWrite.All",
+      "CopyJob.Execute.All",
+    ].map((scope) => `https://api.fabric.microsoft.com/${scope}`),
+  },
+  // OneLake table metadata (column types) only accepts Azure Storage tokens.
+  storage: { audience: "https://storage.azure.com", scopes: ["https://storage.azure.com/user_impersonation"] },
+};
+
+// Development-only stand-in for MSAL while first-party preauthorization is pending.
+// Held in memory only: never persisted, logged or sent anywhere except the token's own API.
+const testTokens = new Map<TokenResource, { token: string; expiresAt: Date }>();
+
+export const isTestTokenAllowed = (): boolean => process.env.NODE_ENV === "development";
+
+const decodeClaims = (token: string): Record<string, unknown> | undefined => {
+  const payload = token.split(".")[1];
+  if (!payload) {
+    return undefined;
+  }
+  try {
+    const base64 = payload.replace(/-/g, "+").replace(/_/g, "/");
+    const claims: unknown = JSON.parse(atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, "=")));
+    return typeof claims === "object" && claims !== null ? (claims as Record<string, unknown>) : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+export const setTestToken = (resource: TokenResource, token: string): Date => {
+  if (!isTestTokenAllowed()) {
+    throw new Error(t("reverseEtl.testTokenNotAllowed"));
+  }
+  const trimmed = token.trim().replace(/^Bearer\s+/i, "");
+  const claims = decodeClaims(trimmed);
+  if (!claims || typeof claims.exp !== "number") {
+    throw new Error(t("reverseEtl.testTokenInvalid"));
+  }
+  const expected = resources[resource].audience;
+  if (typeof claims.aud !== "string" || claims.aud.replace(/\/+$/, "") !== expected) {
+    throw new Error(t("reverseEtl.testTokenWrongAudience", { audience: String(claims.aud), expected }));
+  }
+  const expiresAt = new Date(claims.exp * 1000);
+  if (expiresAt.getTime() <= Date.now()) {
+    throw new Error(t("reverseEtl.testTokenExpired"));
+  }
+  testTokens.set(resource, { token: trimmed, expiresAt });
+  return expiresAt;
+};
+
+export const clearTestToken = (resource: TokenResource): void => {
+  testTokens.delete(resource);
+};
+
+export const getTestTokenExpiry = (resource: TokenResource): Date | undefined =>
+  isTestTokenAllowed() ? testTokens.get(resource)?.expiresAt : undefined;
+
+// Only development builds can leave production, like test tokens.
+export const getFabricEnvironment = (): FabricEnvironment => (isTestTokenAllowed() ? selectedEnvironment : "prod");
+
+export const setFabricEnvironment = (environment: FabricEnvironment): void => {
+  if (!isTestTokenAllowed()) {
+    throw new Error(t("reverseEtl.testTokenNotAllowed"));
+  }
+  selectedEnvironment = environment;
+};
+
+export const getFabricEndpoints = (): { api: string; oneLake: string } => fabricEndpoints[getFabricEnvironment()];
 
 export interface FabricWorkspace {
   id: string;
@@ -26,9 +119,18 @@ export const isReverseEtlSupported = (): boolean =>
   (configContext.platform === Platform.Portal ||
     (configContext.platform === Platform.Hosted && userContext.authType === AuthType.AAD));
 
-export const acquireFabricToken = async (interactive = false): Promise<string> => {
+export const acquireToken = async (resource: TokenResource, interactive = false): Promise<string> => {
   if (!isReverseEtlSupported()) {
     throw new Error(t("reverseEtl.unsupported"));
+  }
+
+  const testToken = isTestTokenAllowed() ? testTokens.get(resource) : undefined;
+  if (testToken) {
+    if (testToken.expiresAt.getTime() <= Date.now()) {
+      testTokens.delete(resource);
+      throw new Error(t("reverseEtl.testTokenExpired"));
+    }
+    return testToken.token;
   }
 
   const instance = await getMsalInstance();
@@ -47,7 +149,7 @@ export const acquireFabricToken = async (interactive = false): Promise<string> =
   }
 
   const request = {
-    scopes: [fabricScope],
+    scopes: resources[resource].scopes,
     authority: `${configContext.AAD_ENDPOINT}${tenantId}`,
     account,
     loginHint: loginHint ?? account?.username,
@@ -86,7 +188,10 @@ export const acquireFabricToken = async (interactive = false): Promise<string> =
   }
 };
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
+export const acquireFabricToken = (interactive = false): Promise<string> => acquireToken("fabric", interactive);
+
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
 
 const isWorkspace = (value: unknown): value is FabricWorkspace =>
   isRecord(value) && typeof value.id === "string" && value.id.length > 0 && typeof value.displayName === "string";
@@ -97,7 +202,7 @@ export const listFabricWorkspaces = async (token: string, signal: AbortSignal): 
   let continuationToken: string | undefined;
 
   do {
-    const url = new URL(fabricEndpoint);
+    const url = new URL(`${getFabricEndpoints().api}/workspaces`);
     if (continuationToken) {
       url.searchParams.set("continuationToken", continuationToken);
     }

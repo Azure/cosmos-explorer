@@ -12,9 +12,15 @@ import { updateUserContext, userContext } from "UserContext";
 import { getMsalInstance } from "Utils/MsalUtils";
 import {
   acquireFabricToken,
+  acquireToken,
+  clearTestToken,
   FabricAuthenticationRequiredError,
+  getFabricEnvironment,
+  getTestTokenExpiry,
   isReverseEtlSupported,
   listFabricWorkspaces,
+  setFabricEnvironment,
+  setTestToken,
 } from "./FabricWorkspaces";
 
 jest.mock("Utils/MsalUtils", () => ({ getMsalInstance: jest.fn() }));
@@ -27,11 +33,20 @@ const account: AccountInfo = {
   username: "user@example.com",
 };
 
+const fabricScopes = [
+  "Workspace.Read.All",
+  "Lakehouse.Read.All",
+  "Warehouse.Read.All",
+  "Connection.ReadWrite.All",
+  "CopyJob.ReadWrite.All",
+  "CopyJob.Execute.All",
+].map((scope) => `https://api.fabric.microsoft.com/${scope}`);
+
 const authenticationResult: AuthenticationResult = {
   authority: "https://login.microsoftonline.com/current-tenant",
   uniqueId: "user",
   tenantId: "current-tenant",
-  scopes: ["https://api.fabric.microsoft.com/Workspace.Read.All"],
+  scopes: fabricScopes,
   account,
   idToken: "",
   idTokenClaims: {},
@@ -107,7 +122,7 @@ describe("acquireFabricToken", () => {
     expect(instance.acquireTokenSilent).toHaveBeenCalledWith(
       expect.objectContaining({
         account,
-        scopes: ["https://api.fabric.microsoft.com/Workspace.Read.All"],
+        scopes: fabricScopes,
         authority: "https://login.microsoftonline.com/current-tenant",
       }),
     );
@@ -192,6 +207,96 @@ describe("acquireFabricToken", () => {
   });
 });
 
+describe("test tokens", () => {
+  const originalNodeEnv = process.env.NODE_ENV;
+  const base64Url = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const jwt = (claims: object) => `${base64Url({ alg: "none" })}.${base64Url(claims)}.signature`;
+  const inOneHour = () => Math.floor(Date.now() / 1000) + 3600;
+  const fabricToken = () => jwt({ aud: "https://api.fabric.microsoft.com", exp: inOneHour() });
+  const storageToken = () => jwt({ aud: "https://storage.azure.com/", exp: inOneHour() });
+
+  beforeEach(() => {
+    process.env.NODE_ENV = "development";
+    jest.mocked(getMsalInstance).mockRejectedValue(new Error("MSAL used"));
+  });
+
+  afterEach(() => {
+    clearTestToken("fabric");
+    clearTestToken("storage");
+    process.env.NODE_ENV = originalNodeEnv;
+    jest.useRealTimers();
+  });
+
+  it("are rejected outside development builds", async () => {
+    process.env.NODE_ENV = "production";
+    expect(() => setTestToken("fabric", fabricToken())).toThrow("only available in development builds");
+    expect(getTestTokenExpiry("fabric")).toBeUndefined();
+    await expect(acquireFabricToken()).rejects.toThrow("MSAL used");
+  });
+
+  it("replace MSAL per resource until cleared, and accept a pasted Bearer prefix", async () => {
+    const fabric = fabricToken();
+    const storage = storageToken();
+    const expiresAt = setTestToken("fabric", `  Bearer ${fabric}\n`);
+    setTestToken("storage", storage);
+    expect(expiresAt.getTime()).toBeGreaterThan(Date.now());
+    expect(getTestTokenExpiry("fabric")).toEqual(expiresAt);
+    await expect(acquireFabricToken()).resolves.toBe(fabric);
+    await expect(acquireToken("storage")).resolves.toBe(storage);
+    expect(getMsalInstance).not.toHaveBeenCalled();
+
+    clearTestToken("fabric");
+    await expect(acquireFabricToken()).rejects.toThrow("MSAL used");
+    await expect(acquireToken("storage")).resolves.toBe(storage);
+  });
+
+  it("are still limited to supported sessions", async () => {
+    setTestToken("fabric", fabricToken());
+    updateConfigContext({ platform: Platform.Emulator });
+    await expect(acquireFabricToken()).rejects.toThrow("public-cloud");
+  });
+
+  it.each([
+    ["fabric", "not a token", "valid access token"],
+    ["fabric", jwt({ aud: "https://api.fabric.microsoft.com" }), "valid access token"],
+    ["fabric", storageToken(), "audience is https://storage.azure.com/, not https://api.fabric.microsoft.com"],
+    ["storage", fabricToken(), "audience is https://api.fabric.microsoft.com, not https://storage.azure.com"],
+    ["fabric", jwt({ aud: "https://api.fabric.microsoft.com", exp: 1 }), "has expired"],
+  ] as const)("rejects a %s token: %s", (resource, token, message) => {
+    expect(() => setTestToken(resource, token)).toThrow(message);
+    expect(getTestTokenExpiry(resource)).toBeUndefined();
+  });
+
+  it("stop being used once expired", async () => {
+    setTestToken("fabric", jwt({ aud: "https://api.fabric.microsoft.com/", exp: Math.floor(Date.now() / 1000) + 60 }));
+    jest.useFakeTimers({ now: Date.now() + 61_000 });
+    await expect(acquireFabricToken()).rejects.toThrow("has expired");
+    expect(getTestTokenExpiry("fabric")).toBeUndefined();
+    await expect(acquireFabricToken()).rejects.toThrow("MSAL used");
+  });
+
+  it("default to MSIT in development builds, and to production otherwise", async () => {
+    const fetchMock = jest.spyOn(globalThis, "fetch");
+    fetchMock.mockReset().mockResolvedValue({ ok: true, status: 200, json: async () => ({ value: [] }) } as Response);
+    try {
+      expect(getFabricEnvironment()).toBe("msit");
+      await listFabricWorkspaces("token", new AbortController().signal);
+      expect(fetchMock.mock.calls[0][0]).toBe("https://msitapi.fabric.microsoft.com/v1/workspaces");
+
+      setFabricEnvironment("prod");
+      await listFabricWorkspaces("token", new AbortController().signal);
+      expect(fetchMock.mock.calls[1][0]).toBe("https://api.fabric.microsoft.com/v1/workspaces");
+
+      setFabricEnvironment("msit");
+      process.env.NODE_ENV = "production";
+      expect(getFabricEnvironment()).toBe("prod");
+      expect(() => setFabricEnvironment("msit")).toThrow("only available in development builds");
+    } finally {
+      process.env.NODE_ENV = "development";
+      setFabricEnvironment("msit");
+    }
+  });
+});
 describe("listFabricWorkspaces", () => {
   const workspace = { id: "workspace-1", displayName: "Workspace one" };
   const signal = new AbortController().signal;
@@ -244,19 +349,19 @@ describe("listFabricWorkspaces", () => {
     { value: [], continuationToken: 1 },
   ])("rejects malformed responses: %s", async (body) => {
     jest.spyOn(globalThis, "fetch").mockResolvedValue(response(body));
-    await expect(listFabricWorkspaces("token", signal)).rejects.toThrow("invalid workspace response");
+    await expect(listFabricWorkspaces("token", signal)).rejects.toThrow("unexpected response");
   });
 
   it("stops pagination loops", async () => {
     const fetchMock = jest
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(response({ value: [workspace], continuationToken: "repeated" }));
-    await expect(listFabricWorkspaces("token", signal)).rejects.toThrow("invalid workspace response");
+    await expect(listFabricWorkspaces("token", signal)).rejects.toThrow("unexpected response");
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it.each([
-    [401, "authorization requires interaction"],
+    [401, "Authorization requires interaction"],
     [403, "Fabric denied access"],
     [429, "Fabric is throttling requests"],
     [500, "HTTP 500"],
