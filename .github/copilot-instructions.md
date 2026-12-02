@@ -43,11 +43,16 @@ Unit tests live adjacent to source files (`*.test.ts` / `*.test.tsx` in `src/`).
 
 The dev server runs at `https://localhost:1234` with a `/_ready` health-check endpoint. Entry points include `hostedExplorer.html` (standalone), `explorer.html` (portal iframe), and `index.html` (emulator).
 
+### Multi-item work with `/lead`
+
+**Operator-invoked only: never load the `lead` skill unless the user typed `/lead`.** It runs a multi-item coding task as a leader: astra coding subagents, an Opus advisor for technical judgment and review, one commit per work item, a progress checkpoint after every agent return, and done notes in the source plan. See `.github/skills/lead/SKILL.md`.
+
 ## Architecture
 
 ### Platform Modes
 
 The app runs in four hosting contexts, determined by `ConfigContext.platform`:
+
 - **Portal** – Embedded as an iframe inside Azure Portal
 - **Hosted** – Standalone at cosmos.azure.com, supports AAD, connection string, and resource token auth
 - **Emulator** – Connects to local Cosmos DB Emulator via master key
@@ -82,6 +87,7 @@ Cosmos DB supports multiple APIs: SQL, Mongo, Gremlin, Tables, Cassandra, Postgr
 ### Entry Points
 
 Webpack builds multiple independent entry points (see `webpack.config.js`):
+
 - `src/Main.tsx` → `explorer.html` (Portal iframe)
 - `src/Index.tsx` → `index.html` (Emulator)
 - `src/HostedExplorer.tsx` → `hostedExplorer.html` (cosmos.azure.com)
@@ -100,6 +106,7 @@ The `src/preview/` folder is a separate project and should not be modified or re
 ### Localization
 
 All user-facing strings must be defined in `src/Localization/en/Resources.json` and referenced via the type-safe `t()` helper:
+
 ```typescript
 import { t } from "Localization/t";
 
@@ -107,6 +114,7 @@ import { t } from "Localization/t";
 const label = t("common.save");
 const title = t("splashScreen.title.default");
 ```
+
 The `ResourceKey` type (derived from `Resources.json`) ensures compile-time safety — invalid keys will cause a type error. When adding new strings, add the English entry to `Resources.json` first, then reference it with `t()`.
 
 **Important:** Only modify the English resource file (`src/Localization/en/Resources.json`). Do not modify non-English locale files (`src/Localization/<locale>/Resources.json`) — translations are managed by a separate localization process.
@@ -114,6 +122,7 @@ The `ResourceKey` type (derived from `Resources.json`) ensures compile-time safe
 ### Imports
 
 TypeScript `baseUrl` is set to `src/`, so imports from `src/` are written without a leading `./src/` prefix:
+
 ```typescript
 import { userContext } from "UserContext";         // src/UserContext.ts
 import { configContext } from "ConfigContext";      // src/ConfigContext.ts
@@ -144,6 +153,7 @@ Any code change should consider both unit and E2E test coverage:
 - **E2E tests** – Write or update a Playwright E2E test when a change affects a user-facing workflow (e.g., creating a container, running a query, editing a document). E2E tests live in `test/` organized by API type.
 
 Tooling and conventions:
+
 - Use **Jest** for unit tests with `jest-environment-jsdom`
 - Use `@testing-library/react` for new component tests. Enzyme exists in legacy tests but should not be used for new code.
 - Use Jest built-in mocking (not sinon.js)
