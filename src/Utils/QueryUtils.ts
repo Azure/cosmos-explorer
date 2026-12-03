@@ -1,5 +1,7 @@
 import { PartitionKey, PartitionKeyDefinition } from "@azure/cosmos";
-import { getRUThreshold, ruThresholdEnabled } from "Shared/StorageUtility";
+import { LocalStorageUtility, getRUThreshold, ruThresholdEnabled, StorageKey } from "Shared/StorageUtility";
+import * as TelemetryProcessor from "Shared/Telemetry/TelemetryProcessor";
+import { Action, ActionModifiers } from "Shared/Telemetry/TelemetryConstants";
 import { userContext } from "UserContext";
 import { logConsoleWarning } from "Utils/NotificationConsoleUtils";
 import * as DataModels from "../Contracts/DataModels";
@@ -93,10 +95,22 @@ export const queryPagesUntilContentPresent = async (
     if (results.hasMoreResults && userContext.apiType === "SQL" && ruThresholdEnabled()) {
       const ruThreshold: number = getRUThreshold();
       if (netRequestCharge > ruThreshold) {
+        const queryControlEnabled = LocalStorageUtility.getEntryBoolean(StorageKey.QueryControlEnabled);
         logConsoleWarning(
           `Warning: Query has exceeded the Request Unit threshold of ${ruThreshold} RUs. Query results show only those documents returned before the threshold was exceeded`,
         );
         results.ruThresholdExceeded = true;
+        results.ruThresholdContext = {
+          limit: ruThreshold,
+          queryControlEnabled,
+        };
+        TelemetryProcessor.trace(Action.QueryRuThresholdExceeded, ActionModifiers.Mark, {
+          apiType: userContext.apiType,
+          ruThreshold,
+          requestCharge: netRequestCharge,
+          queryControlEnabled,
+          maxDegreeOfParallelism: LocalStorageUtility.getEntryNumber(StorageKey.MaxDegreeOfParellism),
+        });
         return results;
       }
     }

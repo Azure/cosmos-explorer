@@ -445,7 +445,9 @@
       "vertical": "Vertical",
       "horizontal": "Horizontal",
       "view": "View",
-      "editingQuery": "Editing Query"
+      "editingQuery": "Editing Query",
+      "ruLimitExceeded": "Automatic fetching paused. This fetch used {{charge}} RU, above your RU limit of {{limit}} RU. Select Load more to continue.",
+      "ruLimitQueryControlHint": "Enable query control and lower Max degree of parallelism to check after fewer partition responses. A single partition response can still exceed the RU limit."
     },
     "storedProcedure": {
       "id": "Stored Procedure Id",
@@ -639,7 +641,7 @@
       "queryTimeoutMs": "Query timeout (ms)",
       "automaticallyCancelQuery": "Automatically cancel query after timeout",
       "ruLimit": "RU Limit",
-      "ruLimitDescription": "If a query exceeds a configured RU limit, the query will be aborted.",
+      "ruLimitDescription": "Data Explorer pauses loading more results when your query goes over this limit. Work already in progress can still use RUs.",
       "enableRuLimit": "Enable RU limit",
       "ruLimitLabel": "RU Limit (RU)",
       "defaultQueryResults": "Default Query Results View",
@@ -657,8 +659,11 @@
       "enableCrossPartitionQuery": "Enable cross-partition query",
       "enableCrossPartitionQueryDescription": "Send more than one request while executing a query. More than one request is necessary if the query is not scoped to single partition key value.",
       "maxDegreeOfParallelism": "Max degree of parallelism",
-      "maxDegreeOfParallelismDescription": "Gets or sets the number of concurrent operations run client side during parallel query execution. A positive property value limits the number of concurrent operations to the set value. If it is set to less than 0, the system automatically decides the number of concurrent operations to run.",
-      "maxDegreeOfParallelismQuery": "Query up to the max degree of parallelism.",
+      "maxDegreeOfParallelismDescription": "A positive value limits how many partitions the SDK processes concurrently during a parallel query.",
+      "maxDegreeOfParallelismQuery": "Use query control to adjust how results are returned during parallel query execution.",
+      "queryControlDisabledDescription": "Enable query control and lower Max degree of parallelism to check after fewer partition responses. A single partition response can still exceed the RU limit.",
+      "queryControlEnabledDescription": "Query control returns smaller result batches. Lower Max degree of parallelism to check after fewer partition responses. A single partition response can still exceed the RU limit.",
+      "maxDegreeOfParallelismUnlimitedDescription": "A value below 1 applies no client-side concurrency limit, so all eligible partitions can be queried concurrently.",
       "priorityLevel": "Priority Level",
       "priorityLevelDescription": "Sets the priority level for data-plane requests from Data Explorer when using Priority-Based Execution. If \"None\" is selected, Data Explorer will not specify priority level, and the server-side default priority level will be used.",
       "displayGremlinQueryResults": "Display Gremlin query results as:",

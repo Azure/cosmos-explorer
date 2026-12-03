@@ -1,6 +1,10 @@
 import { PartitionKey, PartitionKeyDefinition, PartitionKeyKind } from "@azure/cosmos";
 import * as Q from "q";
 import * as sinon from "sinon";
+import { LocalStorageUtility, StorageKey } from "Shared/StorageUtility";
+import * as TelemetryProcessor from "Shared/Telemetry/TelemetryProcessor";
+import { Action, ActionModifiers } from "Shared/Telemetry/TelemetryConstants";
+import { updateUserContext } from "UserContext";
 import * as DataModels from "../Contracts/DataModels";
 import * as ViewModels from "../Contracts/ViewModels";
 import * as QueryUtils from "./QueryUtils";
@@ -153,6 +157,71 @@ describe("Query Utils", () => {
       await QueryUtils.queryPagesUntilContentPresent(0, queryStub);
       expect(queryStub.callCount).toBe(1);
       expect(queryStub.getCall(0).args[0]).toBe(0);
+    });
+
+    describe("RU threshold", () => {
+      beforeEach(() => {
+        updateUserContext({ apiType: "SQL" });
+        LocalStorageUtility.setEntryBoolean(StorageKey.RUThresholdEnabled, true);
+        LocalStorageUtility.setEntryNumber(StorageKey.RUThreshold, 5);
+        LocalStorageUtility.setEntryBoolean(StorageKey.QueryControlEnabled, false);
+        LocalStorageUtility.setEntryNumber(StorageKey.MaxDegreeOfParellism, 3);
+        jest.spyOn(TelemetryProcessor, "trace").mockImplementation();
+      });
+
+      afterEach(() => {
+        jest.restoreAllMocks();
+      });
+
+      it("adds the threshold context and logs telemetry when a response exceeds the limit", async () => {
+        const queryResult: ViewModels.QueryResults = {
+          ...queryResultWithItemsInPage,
+          requestCharge: 6,
+          hasMoreResults: true,
+        };
+        const queryResultPromise = await QueryUtils.queryPagesUntilContentPresent(0, async () => queryResult);
+
+        expect(queryResultPromise.ruThresholdExceeded).toBe(true);
+        expect(queryResultPromise.ruThresholdContext).toEqual({ limit: 5, queryControlEnabled: false });
+        expect(TelemetryProcessor.trace).toHaveBeenCalledTimes(1);
+        expect(TelemetryProcessor.trace).toHaveBeenCalledWith(
+          Action.QueryRuThresholdExceeded,
+          ActionModifiers.Mark,
+          expect.objectContaining({
+            apiType: "SQL",
+            ruThreshold: 5,
+            requestCharge: 6,
+            queryControlEnabled: false,
+            maxDegreeOfParallelism: 3,
+          }),
+        );
+      });
+
+      it("does not flag or log a final response even when it exceeds the limit", async () => {
+        const queryResult: ViewModels.QueryResults = {
+          ...queryResultWithItemsInPage,
+          requestCharge: 6,
+        };
+        const queryResultPromise = await QueryUtils.queryPagesUntilContentPresent(0, async () => queryResult);
+
+        expect(queryResultPromise.ruThresholdExceeded).toBeUndefined();
+        expect(queryResultPromise.ruThresholdContext).toBeUndefined();
+        expect(TelemetryProcessor.trace).not.toHaveBeenCalled();
+      });
+
+      it("does not flag or log when the RU limit is disabled", async () => {
+        LocalStorageUtility.setEntryBoolean(StorageKey.RUThresholdEnabled, false);
+        const queryResult: ViewModels.QueryResults = {
+          ...queryResultWithItemsInPage,
+          requestCharge: 6,
+          hasMoreResults: true,
+        };
+        const queryResultPromise = await QueryUtils.queryPagesUntilContentPresent(0, async () => queryResult);
+
+        expect(queryResultPromise.ruThresholdExceeded).toBeUndefined();
+        expect(queryResultPromise.ruThresholdContext).toBeUndefined();
+        expect(TelemetryProcessor.trace).not.toHaveBeenCalled();
+      });
     });
   });
 

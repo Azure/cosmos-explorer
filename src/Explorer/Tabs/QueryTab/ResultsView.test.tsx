@@ -1,6 +1,7 @@
 import "@testing-library/jest-dom";
 import { render, screen, waitFor } from "@testing-library/react";
-import { IndexAdvisorTab } from "Explorer/Tabs/QueryTab/ResultsView";
+import { QueryResults } from "Contracts/ViewModels";
+import { IndexAdvisorTab, ResultsView } from "Explorer/Tabs/QueryTab/ResultsView";
 import React from "react";
 
 const mockReplace = jest.fn();
@@ -8,6 +9,10 @@ const mockFetchAll = jest.fn();
 const mockRead = jest.fn();
 const mockLogConsoleProgress = jest.fn();
 const mockHandleError = jest.fn();
+
+jest.mock("Explorer/Controls/Editor/EditorReact", () => ({
+  EditorReact: () => null,
+}));
 
 const indexMetricsResponse = {
   UtilizedIndexes: {
@@ -20,7 +25,7 @@ const indexMetricsResponse = {
   },
 };
 
-const mockQueryResults = {
+const mockQueryResults: QueryResults = {
   documents: [] as unknown[],
   hasMoreResults: false,
   itemCount: 0,
@@ -87,6 +92,51 @@ jest.mock("../../../Common/ErrorHandlingUtils", () => ({
 beforeEach(() => {
   jest.clearAllMocks();
   mockFetchAll.mockResolvedValue({ indexMetrics: indexMetricsResponse });
+});
+
+describe("ResultsView RU threshold notice", () => {
+  const renderResultsView = (queryResults = mockQueryResults) =>
+    render(
+      <ResultsView
+        queryResults={queryResults}
+        isMongoDB={false}
+        executeQueryDocumentsPage={jest.fn().mockResolvedValue(undefined)}
+      />,
+    );
+
+  test("shows the accumulated charge, configured limit, and query-control hint when automatic fetching pauses", () => {
+    renderResultsView({
+      ...mockQueryResults,
+      hasMoreResults: true,
+      requestCharge: 6240,
+      ruThresholdExceeded: true,
+      ruThresholdContext: { limit: 5000, queryControlEnabled: false },
+    });
+
+    expect(screen.getByText(/Automatic fetching paused/)).toHaveTextContent("6,240 RU");
+    expect(screen.getByText(/Automatic fetching paused/)).toHaveTextContent("5,000 RU");
+    expect(screen.getByText(/Enable query control and lower Max degree of parallelism/)).toBeInTheDocument();
+    expect(screen.getByText(/A single partition response can still exceed the RU limit/)).toBeInTheDocument();
+    expect(screen.getByText("Load more")).toBeInTheDocument();
+  });
+
+  test("omits the query-control hint when query control was enabled", () => {
+    renderResultsView({
+      ...mockQueryResults,
+      requestCharge: 6240,
+      ruThresholdExceeded: true,
+      ruThresholdContext: { limit: 5000, queryControlEnabled: true },
+    });
+
+    expect(screen.getByText(/Automatic fetching paused/)).toBeInTheDocument();
+    expect(screen.queryByText(/Enable query control and lower Max degree of parallelism/)).not.toBeInTheDocument();
+  });
+
+  test("does not show the notice when the threshold was not exceeded", () => {
+    renderResultsView(mockQueryResults);
+
+    expect(screen.queryByText(/Automatic fetching paused/)).not.toBeInTheDocument();
+  });
 });
 
 describe("IndexAdvisorTab Basic Tests", () => {

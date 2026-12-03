@@ -9,6 +9,8 @@ import {
   DataGridHeader,
   DataGridHeaderCell,
   DataGridRow,
+  MessageBar,
+  MessageBarBody,
   SelectTabData,
   SelectTabEvent,
   Spinner,
@@ -44,6 +46,7 @@ import { client } from "../../../Common/CosmosClient";
 import { handleError } from "../../../Common/ErrorHandlingUtils";
 import { ResultsViewProps } from "./QueryResultSection";
 import { useIndexAdvisorStyles } from "./StylesAdvisor";
+import { Keys, t } from "Localization";
 enum ResultsTabs {
   Results = "results",
   QueryStats = "queryStats",
@@ -66,6 +69,8 @@ const ResultsTab: React.FC<ResultsViewProps> = ({ queryResults, isMongoDB, execu
     const { firstItemIndex, itemCount } = queryResults;
     await executeQueryDocumentsPage(firstItemIndex + itemCount - 1);
   };
+
+  const ruThresholdContext = queryResults.ruThresholdContext;
 
   const ExportResults: React.FC = () => {
     const [showDropdown, setShowDropdown] = useState(false);
@@ -235,6 +240,19 @@ const ResultsTab: React.FC<ResultsViewProps> = ({ queryResults, isMongoDB, execu
 
   return (
     <>
+      {queryResults.ruThresholdExceeded && ruThresholdContext && (
+        <MessageBar intent="warning" layout="multiline" className={styles.queryResultsMessageBar}>
+          <MessageBarBody>
+            <div>
+              {t(Keys.tabs.query.ruLimitExceeded, {
+                charge: queryResults.requestCharge.toLocaleString(),
+                limit: ruThresholdContext.limit.toLocaleString(),
+              })}
+            </div>
+            {!ruThresholdContext.queryControlEnabled && <div>{t(Keys.tabs.query.ruLimitQueryControlHint)}</div>}
+          </MessageBarBody>
+        </MessageBar>
+      )}
       <div className={styles.queryResultsBar}>
         <div>
           {queryResults.itemCount > 0 ? `${queryResults.firstItemIndex} - ${queryResults.lastItemIndex}` : `0 - 0`}
