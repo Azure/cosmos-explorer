@@ -232,7 +232,7 @@ exports[`Settings Pane should render Default properly 1`] = `
             <div
               className="___10gar1i_0000000 f1fow5ox f1ugzwwg"
             >
-              Data Explorer pauses loading more results when your query goes over this limit. Work already in progress can still use RUs.
+              Pauses loading more results at this limit. Work in progress can exceed it. Changes apply to new query runs.
             </div>
             <div
               className="___10gar1i_0000000 f1fow5ox f1ugzwwg"
@@ -728,8 +728,9 @@ exports[`Settings Pane should render Default properly 1`] = `
             </div>
             <StyledCheckboxBase
               ariaLabel="Enable query control"
-              checked={false}
+              checked={true}
               className="padding"
+              disabled={true}
               onChange={[Function]}
               onRenderLabel={[Function]}
               styles={
@@ -743,7 +744,7 @@ exports[`Settings Pane should render Default properly 1`] = `
             <div
               className="___10gar1i_0000000 f1fow5ox f1ugzwwg"
             >
-              Enable query control and lower Max degree of parallelism to check after fewer partition responses. A single partition response can still exceed the RU limit.
+              RU Limit requires query control and a Max degree of parallelism of 1. Turn off RU Limit to change these settings.
             </div>
           </div>
           <div
@@ -757,6 +758,7 @@ exports[`Settings Pane should render Default properly 1`] = `
             <StyledSpinButton
               ariaLabel="Max degree of parallelism"
               className="textfontclr"
+              disabled={true}
               id="max-degree"
               label="Max degree of parallelism"
               min={-1}
@@ -803,7 +805,7 @@ exports[`Settings Pane should render Default properly 1`] = `
                   },
                 }
               }
-              value="6"
+              value="1"
             />
           </div>
         </AccordionPanel>

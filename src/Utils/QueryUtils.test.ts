@@ -1,4 +1,6 @@
 import { PartitionKey, PartitionKeyDefinition, PartitionKeyKind } from "@azure/cosmos";
+import { Platform, configContext, updateConfigContext } from "ConfigContext";
+import * as FabricUtil from "Platform/Fabric/FabricUtil";
 import * as Q from "q";
 import * as sinon from "sinon";
 import { LocalStorageUtility, StorageKey } from "Shared/StorageUtility";
@@ -37,6 +39,84 @@ const documentContent = {
 };
 
 describe("Query Utils", () => {
+  describe("getQueryExecutionSettings()", () => {
+    const originalPlatform = configContext.platform;
+
+    beforeEach(() => {
+      updateConfigContext({ platform: Platform.Portal });
+      updateUserContext({ apiType: "SQL" });
+      LocalStorageUtility.setEntryBoolean(StorageKey.RUThresholdEnabled, true);
+      LocalStorageUtility.setEntryNumber(StorageKey.RUThreshold, 5);
+      LocalStorageUtility.setEntryBoolean(StorageKey.QueryControlEnabled, false);
+      LocalStorageUtility.setEntryNumber(StorageKey.MaxDegreeOfParellism, 6);
+    });
+
+    afterEach(() => {
+      updateConfigContext({ platform: originalPlatform });
+      jest.restoreAllMocks();
+    });
+
+    it("enforces serial query control without overwriting saved preferences", () => {
+      expect(QueryUtils.getQueryExecutionSettings()).toEqual({
+        ruThreshold: 5,
+        enableQueryControl: true,
+        maxDegreeOfParallelism: 1,
+      });
+      expect(LocalStorageUtility.getEntryBoolean(StorageKey.QueryControlEnabled)).toBe(false);
+      expect(LocalStorageUtility.getEntryNumber(StorageKey.MaxDegreeOfParellism)).toBe(6);
+    });
+
+    it.each([0, -1, 6])("restores saved parallelism %s when the RU limit is disabled", (parallelism) => {
+      LocalStorageUtility.setEntryBoolean(StorageKey.RUThresholdEnabled, false);
+      LocalStorageUtility.setEntryNumber(StorageKey.MaxDegreeOfParellism, parallelism);
+
+      expect(QueryUtils.getQueryExecutionSettings()).toEqual({
+        ruThreshold: undefined,
+        enableQueryControl: false,
+        maxDegreeOfParallelism: parallelism,
+      });
+    });
+
+    it("keeps explicitly enabled query control when the RU limit is disabled", () => {
+      LocalStorageUtility.setEntryBoolean(StorageKey.RUThresholdEnabled, false);
+      LocalStorageUtility.setEntryBoolean(StorageKey.QueryControlEnabled, true);
+
+      expect(QueryUtils.getQueryExecutionSettings()).toMatchObject({
+        ruThreshold: undefined,
+        enableQueryControl: true,
+        maxDegreeOfParallelism: 6,
+      });
+    });
+
+    it.each(["Mongo", "Gremlin", "Cassandra", "Tables"] as const)("preserves SDK choices for %s", (apiType) => {
+      updateUserContext({ apiType });
+
+      expect(QueryUtils.getQueryExecutionSettings()).toEqual({
+        ruThreshold: undefined,
+        enableQueryControl: false,
+        maxDegreeOfParallelism: 6,
+      });
+    });
+
+    it("does not override SDK choices in the emulator", () => {
+      updateConfigContext({ platform: Platform.Emulator });
+
+      expect(QueryUtils.getQueryExecutionSettings()).toMatchObject({
+        enableQueryControl: false,
+        maxDegreeOfParallelism: 6,
+      });
+    });
+
+    it("does not override SDK choices in native Fabric", () => {
+      jest.spyOn(FabricUtil, "isFabricNative").mockReturnValue(true);
+
+      expect(QueryUtils.getQueryExecutionSettings()).toMatchObject({
+        enableQueryControl: false,
+        maxDegreeOfParallelism: 6,
+      });
+    });
+  });
+
   const generatePartitionKeyForPath = (path: string): DataModels.PartitionKey => {
     return {
       paths: [path],
@@ -182,7 +262,7 @@ describe("Query Utils", () => {
         const queryResultPromise = await QueryUtils.queryPagesUntilContentPresent(0, async () => queryResult);
 
         expect(queryResultPromise.ruThresholdExceeded).toBe(true);
-        expect(queryResultPromise.ruThresholdContext).toEqual({ limit: 5, queryControlEnabled: false });
+        expect(queryResultPromise.ruThresholdContext).toEqual({ limit: 5, queryControlEnabled: true });
         expect(TelemetryProcessor.trace).toHaveBeenCalledTimes(1);
         expect(TelemetryProcessor.trace).toHaveBeenCalledWith(
           Action.QueryRuThresholdExceeded,
@@ -191,8 +271,8 @@ describe("Query Utils", () => {
             apiType: "SQL",
             ruThreshold: 5,
             requestCharge: 6,
-            queryControlEnabled: false,
-            maxDegreeOfParallelism: 3,
+            queryControlEnabled: true,
+            maxDegreeOfParallelism: 1,
           }),
         );
       });
@@ -207,6 +287,73 @@ describe("Query Utils", () => {
         expect(queryResultPromise.ruThresholdExceeded).toBeUndefined();
         expect(queryResultPromise.ruThresholdContext).toBeUndefined();
         expect(TelemetryProcessor.trace).not.toHaveBeenCalled();
+      });
+
+      it("does not fetch another page at the RU limit, even when the response is empty", async () => {
+        const queryItems = jest.fn().mockResolvedValue({
+          ...queryResultWithNoItemsInPage,
+          requestCharge: 5,
+        });
+
+        const result = await QueryUtils.queryPagesUntilContentPresent(0, queryItems);
+
+        expect(queryItems).toHaveBeenCalledTimes(1);
+        expect(result.requestCharge).toBe(5);
+        expect(result.ruThresholdExceeded).toBe(true);
+      });
+
+      it("stops accumulating empty responses as soon as the allowance is reached", async () => {
+        const queryItems = jest
+          .fn()
+          .mockResolvedValueOnce({ ...queryResultWithNoItemsInPage, requestCharge: 2 })
+          .mockResolvedValueOnce({ ...queryResultWithNoItemsInPage, requestCharge: 3 })
+          .mockResolvedValueOnce({ ...queryResultWithItemsInPage, requestCharge: 10 });
+
+        const result = await QueryUtils.queryPagesUntilContentPresent(0, queryItems);
+
+        expect(queryItems).toHaveBeenCalledTimes(2);
+        expect(result.requestCharge).toBe(5);
+        expect(result.itemCount).toBe(0);
+        expect(result.ruThresholdExceeded).toBe(true);
+      });
+
+      it("starts a fresh allowance for an explicit next fetch", async () => {
+        const queryItems = jest.fn().mockImplementation(async () => ({
+          ...queryResultWithItemsInPage,
+          hasMoreResults: true,
+          requestCharge: 4,
+        }));
+
+        const first = await QueryUtils.queryPagesUntilContentPresent(0, queryItems);
+        const next = await QueryUtils.queryPagesUntilContentPresent(first.lastItemIndex, queryItems);
+
+        expect(queryItems).toHaveBeenCalledTimes(2);
+        expect(first.requestCharge).toBe(4);
+        expect(next.requestCharge).toBe(4);
+        expect(first.ruThresholdExceeded).toBeUndefined();
+        expect(next.ruThresholdExceeded).toBeUndefined();
+      });
+
+      it("uses the captured execution settings when saved settings change during a fetch", async () => {
+        const settings = QueryUtils.getQueryExecutionSettings();
+        const result = await QueryUtils.queryPagesUntilContentPresent(
+          0,
+          async () => {
+            LocalStorageUtility.setEntryBoolean(StorageKey.RUThresholdEnabled, false);
+            LocalStorageUtility.setEntryNumber(StorageKey.RUThreshold, 100);
+            LocalStorageUtility.setEntryNumber(StorageKey.MaxDegreeOfParellism, 8);
+            return { ...queryResultWithItemsInPage, requestCharge: 5, hasMoreResults: true };
+          },
+          settings,
+        );
+
+        expect(result.ruThresholdContext).toEqual({ limit: 5, queryControlEnabled: true });
+        expect(result.ruThresholdExceeded).toBe(true);
+        expect(TelemetryProcessor.trace).toHaveBeenCalledWith(
+          Action.QueryRuThresholdExceeded,
+          ActionModifiers.Mark,
+          expect.objectContaining({ ruThreshold: 5, queryControlEnabled: true, maxDegreeOfParallelism: 1 }),
+        );
       });
 
       it("does not flag or log when the RU limit is disabled", async () => {

@@ -70,6 +70,40 @@ test("Query stats", async () => {
   await expect(showingResultsCell).toContainText(/\d+ - \d+/);
 });
 
+test("RU Limit pauses fetching and keeps its policy until the next query run", async () => {
+  await explorer.frame.evaluate(() => {
+    localStorage.setItem("ActualItemPerPage", "1");
+    localStorage.setItem("RUThresholdEnabled", "true");
+    localStorage.setItem("RUThreshold", "1");
+    localStorage.setItem("QueryControlEnabled", "false");
+    localStorage.setItem("MaxDegreeOfParellism", "6");
+  });
+  const executeQueryButton = explorer.commandBarButton(CommandBarButton.ExecuteQuery);
+  const notice = queryTab.resultsView.getByText(/Automatic fetching paused\./);
+  const loadMore = queryTab.resultsView.getByRole("link", { name: "Load more", exact: true });
+
+  await executeQueryButton.click();
+  await expect(notice).toBeVisible({ timeout: 60 * 1000 });
+  await expect(loadMore).toBeVisible();
+  const firstResults = await queryTab.resultsEditor.text();
+  expect(JSON.parse(firstResults!)).toHaveLength(1);
+
+  await explorer.frame.evaluate(() => localStorage.setItem("RUThresholdEnabled", "false"));
+  await loadMore.click();
+  await expect.poll(() => queryTab.resultsEditor.text()).not.toBe(firstResults);
+  await expect(notice).toBeVisible();
+
+  await executeQueryButton.click();
+  await expect(notice).toBeHidden({ timeout: 60 * 1000 });
+  await expect(queryTab.resultsEditor.locator).toBeAttached();
+  expect(
+    await explorer.frame.evaluate(() => ({
+      queryControl: localStorage.getItem("QueryControlEnabled"),
+      parallelism: localStorage.getItem("MaxDegreeOfParellism"),
+    })),
+  ).toEqual({ queryControl: "false", parallelism: "6" });
+});
+
 test("Query errors", async () => {
   test.skip(true, "Disabled due to an issue with error reporting in the backend.");
 

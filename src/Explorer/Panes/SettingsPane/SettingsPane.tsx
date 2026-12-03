@@ -44,6 +44,7 @@ import { isDataplaneRbacSupported } from "Utils/APITypeUtils";
 import { acquireMsalTokenForAccount } from "Utils/AuthorizationUtils";
 import { logConsoleError, logConsoleInfo } from "Utils/NotificationConsoleUtils";
 import * as PriorityBasedExecutionUtils from "Utils/PriorityBasedExecutionUtils";
+import { isQueryControlEnforcedByRUThreshold } from "Utils/QueryUtils";
 import { getReadOnlyKeys, listKeys } from "Utils/arm/generatedClients/cosmos/databaseAccounts";
 import { useClientWriteEnabled } from "hooks/useClientWriteEnabled";
 import { useSidePanel } from "hooks/useSidePanel";
@@ -233,6 +234,9 @@ export const SettingsPane: FunctionComponent<{ explorer: Explorer }> = ({
     configContext.platform !== Platform.Fabric &&
     !isEmulator;
   const shouldShowPriorityLevelOption = PriorityBasedExecutionUtils.isFeatureEnabled() && !isEmulator;
+  const queryControlEnforcedByRUThreshold = isQueryControlEnforcedByRUThreshold(ruThresholdEnabled);
+  const effectiveQueryControlEnabled = queryControlEnforcedByRUThreshold || queryControlEnabled;
+  const effectiveMaxDegreeOfParallelism = queryControlEnforcedByRUThreshold ? 1 : maxDegreeOfParallelism;
 
   const uniqueAccountRegions = new Set<string>();
   const regionOptions: IDropdownOption[] = [];
@@ -434,12 +438,8 @@ export const SettingsPane: FunctionComponent<{ explorer: Explorer }> = ({
       `Updated items per page setting to ${LocalStorageUtility.getEntryNumber(StorageKey.ActualItemPerPage)}`,
     );
     logConsoleInfo(`${crossPartitionQueryEnabled ? "Enabled" : "Disabled"} cross-partition query feed option`);
-    logConsoleInfo(`${queryControlEnabled ? "Enabled" : "Disabled"} query control option`);
-    logConsoleInfo(
-      `Updated the max degree of parallelism query feed option to ${LocalStorageUtility.getEntryNumber(
-        StorageKey.MaxDegreeOfParellism,
-      )}`,
-    );
+    logConsoleInfo(`${effectiveQueryControlEnabled ? "Enabled" : "Disabled"} query control option`);
+    logConsoleInfo(`Updated the max degree of parallelism query feed option to ${effectiveMaxDegreeOfParallelism}`);
     logConsoleInfo(`Updated priority level setting to ${LocalStorageUtility.getEntryString(StorageKey.PriorityLevel)}`);
 
     if (shouldShowGraphAutoVizOption) {
@@ -1123,7 +1123,8 @@ export const SettingsPane: FunctionComponent<{ explorer: Explorer }> = ({
                         }}
                         className="padding"
                         ariaLabel={t(Keys.panes.settings.enableQueryControl)}
-                        checked={queryControlEnabled}
+                        checked={effectiveQueryControlEnabled}
+                        disabled={queryControlEnforcedByRUThreshold}
                         onChange={() => setQueryControlEnabled(!queryControlEnabled)}
                         onRenderLabel={() => (
                           <span style={{ color: "var(--colorNeutralForeground1)" }}>
@@ -1133,7 +1134,9 @@ export const SettingsPane: FunctionComponent<{ explorer: Explorer }> = ({
                       />
                       <div className={styles.settingsSectionDescription}>
                         {t(
-                          queryControlEnabled
+                          queryControlEnforcedByRUThreshold
+                            ? Keys.panes.settings.queryControlRuLimitDescription
+                            : queryControlEnabled
                             ? Keys.panes.settings.queryControlEnabledDescription
                             : Keys.panes.settings.queryControlDisabledDescription,
                         )}
@@ -1145,7 +1148,7 @@ export const SettingsPane: FunctionComponent<{ explorer: Explorer }> = ({
                       <div className={styles.settingsSectionDescription}>
                         {t(Keys.panes.settings.maxDegreeOfParallelismDescription)}
                       </div>
-                      {maxDegreeOfParallelism < 1 && (
+                      {effectiveMaxDegreeOfParallelism < 1 && (
                         <div className={styles.settingsSectionDescription}>
                           {t(Keys.panes.settings.maxDegreeOfParallelismUnlimitedDescription)}
                         </div>
@@ -1156,7 +1159,8 @@ export const SettingsPane: FunctionComponent<{ explorer: Explorer }> = ({
                         className="textfontclr"
                         role="textbox"
                         id="max-degree"
-                        value={"" + maxDegreeOfParallelism}
+                        value={"" + effectiveMaxDegreeOfParallelism}
+                        disabled={queryControlEnforcedByRUThreshold}
                         onIncrement={(newValue) =>
                           setMaxDegreeOfParallelism(parseInt(newValue) + 1 || maxDegreeOfParallelism)
                         }
