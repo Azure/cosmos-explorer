@@ -157,6 +157,7 @@ export enum Action {
   RefreshNotebooksEnabled,
   CheckPhoenixStatus,
   CheckFeatureRegistration,
+  QueryRuThresholdExceeded,
 }
 
 export const ActionModifiers = {

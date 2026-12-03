@@ -51,6 +51,10 @@ export interface QueryResults extends QueryResultsMetadata {
   headers?: any;
   queryMetrics?: QueryMetrics;
   ruThresholdExceeded?: boolean;
+  ruThresholdContext?: {
+    limit: number;
+    queryControlEnabled: boolean;
+  };
 }
 
 export interface Button {
