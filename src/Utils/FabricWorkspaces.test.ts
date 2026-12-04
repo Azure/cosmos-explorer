@@ -35,6 +35,7 @@ const account: AccountInfo = {
 
 const fabricScopes = [
   "Workspace.Read.All",
+  "Workspace.ReadWrite.All",
   "Lakehouse.Read.All",
   "Warehouse.Read.All",
   "Connection.ReadWrite.All",

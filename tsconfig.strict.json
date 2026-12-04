@@ -108,6 +108,8 @@
     "./src/Utils/FabricWorkspaces.test.ts",
     "./src/Utils/ReverseEtlApi.ts",
     "./src/Utils/ReverseEtlApi.test.ts",
+    "./src/Utils/ReverseEtlCosmosAccess.ts",
+    "./src/Utils/ReverseEtlCosmosAccess.test.ts",
     "./src/Utils/MessageValidation.test.ts",
     "./src/Utils/MessageValidation.ts",
     "./src/Utils/MsalUtils.ts",

@@ -30,6 +30,8 @@ const resources: Record<TokenResource, { audience: string; scopes: string[] }> =
     audience: "https://api.fabric.microsoft.com",
     scopes: [
       "Workspace.Read.All",
+      // Only Provision Identity (Create workspace identity) needs this broad scope.
+      "Workspace.ReadWrite.All",
       "Lakehouse.Read.All",
       "Warehouse.Read.All",
       "Connection.ReadWrite.All",

@@ -7,13 +7,16 @@ import {
   createCosmosConnection,
   deleteConnection,
   deleteCopyJob,
+  deprovisionWorkspaceIdentity,
   FabricApiError,
   getCopyJobDefinition,
   getCosmosConnectionType,
   getOneLakeColumns,
   getWarehouseEndpoint,
+  getWorkspaceIdentity,
   hasWorkspaceIdentity,
   isConnectionForAccount,
+  provisionWorkspaceIdentity,
   listConnections,
   listItems,
   listJobInstances,
@@ -237,11 +240,90 @@ describe("connections", () => {
 
   it("tells whether a workspace has an identity", async () => {
     fetchMock
-      .mockResolvedValueOnce(response({ id: workspaceId, workspaceIdentity: { applicationId: itemId } }))
-      .mockResolvedValueOnce(response({ id: workspaceId, workspaceIdentity: null }));
+      .mockResolvedValueOnce(
+        response({ id: workspaceId, workspaceIdentity: { applicationId: itemId, servicePrincipalId: otherId } }),
+      )
+      .mockResolvedValueOnce(response({ id: workspaceId, workspaceIdentity: null }))
+      .mockResolvedValueOnce(
+        response({ id: workspaceId, workspaceIdentity: { applicationId: itemId, servicePrincipalId: otherId } }),
+      );
     await expect(hasWorkspaceIdentity("token", workspaceId, signal)).resolves.toBe(true);
     await expect(hasWorkspaceIdentity("token", workspaceId, signal)).resolves.toBe(false);
+    await expect(getWorkspaceIdentity("token", workspaceId, signal)).resolves.toEqual({
+      applicationId: itemId,
+      servicePrincipalId: otherId,
+    });
     expect(calls()[0].url).toBe(`https://api.fabric.microsoft.com/v1/workspaces/${workspaceId}`);
+  });
+
+  describe("provisionWorkspaceIdentity", () => {
+    const identity = { applicationId: itemId, servicePrincipalId: otherId };
+    const withIdentity = () => response({ id: workspaceId, workspaceIdentity: identity });
+    const withoutIdentity = () => response({ id: workspaceId });
+
+    it("returns an existing identity without provisioning another", async () => {
+      fetchMock.mockResolvedValue(withIdentity());
+      await expect(provisionWorkspaceIdentity("token", workspaceId, signal, 0)).resolves.toEqual({
+        identity,
+        created: false,
+      });
+      expect(calls().map((call) => call.init.method)).toEqual(["GET"]);
+    });
+
+    it("provisions an identity and waits until the workspace reports it", async () => {
+      fetchMock
+        .mockResolvedValueOnce(withoutIdentity())
+        .mockResolvedValueOnce(response(undefined, 202))
+        .mockResolvedValueOnce(withoutIdentity())
+        .mockResolvedValueOnce(withIdentity());
+      await expect(provisionWorkspaceIdentity("token", workspaceId, signal, 0)).resolves.toEqual({
+        identity,
+        created: true,
+      });
+      expect(calls()[1]).toEqual({
+        url: `https://api.fabric.microsoft.com/v1/workspaces/${workspaceId}/provisionIdentity`,
+        init: expect.objectContaining({ method: "POST" }),
+      });
+    });
+
+    it("reports a provision that's still pending after polling", async () => {
+      fetchMock.mockResolvedValueOnce(withoutIdentity()).mockResolvedValueOnce(response(undefined, 202));
+      fetchMock.mockResolvedValue(withoutIdentity());
+      await expect(provisionWorkspaceIdentity("token", workspaceId, signal, 0)).resolves.toEqual({ created: true });
+    });
+
+    it("surfaces a non-admin's 403", async () => {
+      fetchMock
+        .mockResolvedValueOnce(withoutIdentity())
+        .mockResolvedValueOnce(response({ errorCode: "InsufficientPrivileges", message: "Admin required" }, 403));
+      await expect(provisionWorkspaceIdentity("token", workspaceId, signal, 0)).rejects.toThrow(
+        "HTTP 403 InsufficientPrivileges Admin required",
+      );
+    });
+
+    it("deprovisions an identity and waits until the workspace no longer reports it", async () => {
+      fetchMock
+        .mockResolvedValueOnce(withIdentity())
+        .mockResolvedValueOnce(response(undefined, 202))
+        .mockResolvedValueOnce(withIdentity())
+        .mockResolvedValueOnce(withoutIdentity());
+      await expect(deprovisionWorkspaceIdentity("token", workspaceId, signal, 0)).resolves.toBe(true);
+      expect(calls()[1]).toEqual({
+        url: `https://api.fabric.microsoft.com/v1/workspaces/${workspaceId}/deprovisionIdentity`,
+        init: expect.objectContaining({ method: "POST" }),
+      });
+    });
+
+    it("doesn't call deprovision when there's no identity, and reports one that's still listed", async () => {
+      fetchMock.mockResolvedValueOnce(withoutIdentity());
+      await expect(deprovisionWorkspaceIdentity("token", workspaceId, signal, 0)).resolves.toBe(true);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      fetchMock.mockReset();
+      fetchMock.mockResolvedValueOnce(withIdentity()).mockResolvedValueOnce(response(undefined, 202));
+      fetchMock.mockResolvedValue(withIdentity());
+      await expect(deprovisionWorkspaceIdentity("token", workspaceId, signal, 0)).resolves.toBe(false);
+    });
   });
 
   it.each([

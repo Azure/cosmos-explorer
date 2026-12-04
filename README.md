@@ -70,7 +70,7 @@ container, through a Cosmos DB connection whose host matches this account, so
 decoded definition of any copy job in the workspace, for example one set up in
 the Fabric UI. Column data types come from the OneLake table API,
 which only accepts Azure Storage tokens; all other checks use a Fabric token.
-Schedules aren't covered yet.
+For a workspace identity, **Check workspace identity access** reads the account's Cosmos DB role assignments through ARM. **Grant write access** assigns Cosmos DB Built-in Data Contributor on just this container. You need permission to create role assignments on the account. Schedules aren't covered yet.
 
 Standalone Explorer requires Microsoft Entra sign-in; Portal uses the current
 account/tenant hints and the existing MSAL client. Both first attempt silent

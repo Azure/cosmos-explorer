@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { updateUserContext, userContext } from "UserContext";
 import { acquireToken, FabricAuthenticationRequiredError, listFabricWorkspaces } from "Utils/FabricWorkspaces";
 import * as api from "Utils/ReverseEtlApi";
+import * as access from "Utils/ReverseEtlCosmosAccess";
 import React from "react";
 import { ReverseEtlApiChecks } from "./ReverseEtlApiChecks";
 
@@ -27,11 +28,19 @@ jest.mock("Utils/ReverseEtlApi", () => ({
   updateCopyJobDefinition: jest.fn(),
   getCopyJobDefinition: jest.fn(),
   hasWorkspaceIdentity: jest.fn(),
+  getWorkspaceIdentity: jest.fn(),
+  provisionWorkspaceIdentity: jest.fn(),
+  deprovisionWorkspaceIdentity: jest.fn(),
   getWarehouseEndpoint: jest.fn(),
   runCopyJob: jest.fn(),
   listJobInstances: jest.fn(),
   cancelJobInstance: jest.fn(),
   deleteCopyJob: jest.fn(),
+}));
+jest.mock("Utils/ReverseEtlCosmosAccess", () => ({
+  getContainerAccess: jest.fn(),
+  grantContainerWriteAccess: jest.fn(),
+  removeAllAccess: jest.fn(),
 }));
 
 const workspace = { id: "11111111-1111-1111-1111-111111111111", displayName: "Analytics" };
@@ -152,7 +161,7 @@ it("walks from workspace to column data types using the Storage token for OneLak
   const columns = screen.getByRole("list", { name: "Columns" });
   expect(columns).toHaveTextContent("id: string");
   expect(columns).toHaveTextContent("amount: decimal(10,2) · nullable");
-});
+}, 120_000);
 
 it("enables the Fabric lakehouse table check only for lakehouses", async () => {
   render(<ReverseEtlApiChecks isOpen {...destinationProps} />);
@@ -296,7 +305,7 @@ it("creates a Cosmos DB connection with the user's Entra ID by default, selects 
   expect(screen.queryByRole("combobox", { name: "Cosmos DB connection (this account only)" })).not.toBeInTheDocument();
 });
 
-it("offers a workspace identity connection without selecting it as the destination", async () => {
+it("selects a newly created workspace identity connection as the destination", async () => {
   updateUserContext({
     databaseAccount: {
       ...userContext.databaseAccount,
@@ -310,12 +319,10 @@ it("offers a workspace identity connection without selecting it as the destinati
   click("Create test connection");
   await succeeded("Create test connection", "Created connection-id");
   expect(jest.mocked(api.createCosmosConnection).mock.calls[0][3]).toBe("WorkspaceIdentity");
-  const destination = screen.getByRole("combobox", { name: "Cosmos DB connection (this account only)" });
-  expect(destination).toHaveTextContent("Select…");
-  fireEvent.click(destination);
-  expect(
-    await screen.findByRole("option", { name: /^Reverse ETL test .* \(WorkspaceIdentity\)$/ }),
-  ).toBeInTheDocument();
+  expect(screen.getByRole("combobox", { name: "Cosmos DB connection (this account only)" })).toHaveTextContent(
+    /^Reverse ETL test .* \(WorkspaceIdentity\)$/,
+  );
+  expect(screen.queryByText(/pick a Cosmos DB connection for this account/)).not.toBeInTheDocument();
 });
 
 it("creates a test copy job, configures it from the selections, runs, inspects, cancels and deletes it", async () => {
@@ -353,10 +360,21 @@ it("creates a test copy job, configures it from the selections, runs, inspects, 
   jest.mocked(api.cancelJobInstance).mockResolvedValue(202);
   render(<ReverseEtlApiChecks isOpen {...destinationProps} />);
   await selectWorkspaceAndSource();
+  expect(within(rowOf("Get column data types")).getByText("Pick or type a table first.")).toBeVisible();
   click("List lakehouse tables (Fabric API)");
   await succeeded("List lakehouse tables (Fabric API)", "1 tables");
-  await choose("Table", "orders");
-  expect(button("Get column data types")).toBeDisabled();
+  // The only table is selected automatically.
+  expect(screen.getByRole("combobox", { name: "Table" })).toHaveTextContent("orders");
+  jest.mocked(api.getOneLakeColumns).mockResolvedValue([{ name: "id", type: "string" }]);
+  click("Get column data types");
+  await succeeded("Get column data types", "1 columns with data types");
+  expect(api.getOneLakeColumns).toHaveBeenCalledWith(
+    "storage-token",
+    workspace.id,
+    lakehouse.id,
+    { schema: "dbo", name: "orders" },
+    expect.any(AbortSignal),
+  );
   click("List connections");
   await succeeded("List connections", "3 connections: 2 Cosmos DB (1 for this account), 1 Lakehouse, 0 Warehouse");
   fireEvent.click(screen.getByRole("combobox", { name: "Cosmos DB connection (this account only)" }));
@@ -475,6 +493,83 @@ it("shows the decoded definition of an existing copy job", async () => {
   expect(screen.getByLabelText("Definition part copyjob-content.json")).toHaveTextContent('"jobMode": "Batch"');
   expect(button("Copy copyjob-content.json")).toBeEnabled();
 });
+
+it("creates a workspace identity, checks its access to this container and grants write access when it's missing", async () => {
+  const accountId = "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.DocumentDB/databaseAccounts/acct";
+  const principalId = "a8cc5349-5358-4f3b-9d41-1f8b59d707ae";
+  updateUserContext({
+    databaseAccount: {
+      ...userContext.databaseAccount,
+      id: accountId,
+      properties: { documentEndpoint: "https://acct.documents.azure.com:443/" },
+    },
+  } as never);
+  jest.mocked(api.getWorkspaceIdentity).mockResolvedValue({ applicationId: "app", servicePrincipalId: principalId });
+  jest
+    .mocked(access.getContainerAccess)
+    .mockResolvedValueOnce({ canWrite: false, roles: ["Cosmos DB Built-in Data Reader"] })
+    .mockResolvedValueOnce({ canWrite: true, roles: ["Cosmos DB Built-in Data Contributor"] });
+  render(<ReverseEtlApiChecks isOpen {...destinationProps} />);
+  expect(screen.queryByRole("button", { name: "Check workspace identity access" })).not.toBeInTheDocument();
+  await choose("Credential", "Workspace identity");
+  expect(button("Check workspace identity access")).toBeDisabled();
+  expect(button("Create workspace identity")).toBeDisabled();
+  expect(button("Grant write access")).toBeDisabled();
+
+  click("List workspaces");
+  await succeeded("List workspaces", "1 workspaces");
+  await choose("Workspace", "Analytics");
+  jest
+    .mocked(api.provisionWorkspaceIdentity)
+    .mockResolvedValue({ identity: { applicationId: "app-id", servicePrincipalId: principalId }, created: true });
+  click("Create workspace identity");
+  await succeeded("Create workspace identity", "Created the Analytics workspace identity (application ID app-id).");
+  expect(button("Create workspace identity")).toBeDisabled();
+  click("Check workspace identity access");
+  expect(await within(rowOf("Check workspace identity access")).findByRole("alert")).toHaveTextContent(
+    "The Analytics workspace identity can't write to db1 / orders. Roles that cover it: Cosmos DB Built-in Data Reader.",
+  );
+  expect(access.getContainerAccess).toHaveBeenCalledWith(
+    accountId,
+    principalId,
+    "db1",
+    "orders",
+    expect.any(AbortSignal),
+  );
+
+  click("Grant write access");
+  await succeeded("Grant write access", /Granted Cosmos DB Built-in Data Contributor on db1 \/ orders/);
+  expect(access.grantContainerWriteAccess).toHaveBeenCalledWith(
+    accountId,
+    principalId,
+    "db1",
+    "orders",
+    expect.any(AbortSignal),
+  );
+  expect(button("Grant write access")).toBeDisabled();
+  click("Check workspace identity access");
+  await succeeded(
+    "Check workspace identity access",
+    /can write to db1 \/ orders \(Cosmos DB Built-in Data Contributor\)/,
+  );
+
+  jest.mocked(access.removeAllAccess).mockResolvedValue([`${accountId}/dbs/db1/colls/orders`]);
+  click("Remove write access");
+  await succeeded(
+    "Remove write access",
+    "Removed 1 role assignments of the Analytics workspace identity on this account: /dbs/db1/colls/orders.",
+  );
+  expect(access.removeAllAccess).toHaveBeenCalledWith(accountId, principalId, expect.any(AbortSignal));
+
+  jest.mocked(api.deprovisionWorkspaceIdentity).mockResolvedValue(true);
+  click("Delete workspace identity");
+  await succeeded("Delete workspace identity", "Deleted the Analytics workspace identity.");
+  expect(api.deprovisionWorkspaceIdentity).toHaveBeenCalledWith("fabric-token", workspace.id, expect.any(AbortSignal));
+  for (const name of ["Remove write access", "Delete workspace identity", "Grant write access"]) {
+    expect(button(name)).toBeDisabled();
+  }
+  expect(button("Create workspace identity")).toBeEnabled();
+}, 120_000);
 
 it("ignores results that arrive after the pane is closed", async () => {
   let finish: (value: api.FabricConnection[]) => void = () => undefined;

@@ -32,6 +32,7 @@ import {
   DefinitionPart,
   deleteConnection,
   deleteCopyJob,
+  deprovisionWorkspaceIdentity,
   describeCopyJobContent,
   FabricApiError,
   FabricConnection,
@@ -40,7 +41,9 @@ import {
   getCosmosConnectionType,
   getOneLakeColumns,
   getWarehouseEndpoint,
+  getWorkspaceIdentity,
   hasWorkspaceIdentity,
+  provisionWorkspaceIdentity,
   isConnectionForAccount,
   listConnections,
   listItems,
@@ -52,6 +55,7 @@ import {
   testItemPrefix,
   updateCopyJobDefinition,
 } from "Utils/ReverseEtlApi";
+import { getContainerAccess, grantContainerWriteAccess, removeAllAccess } from "Utils/ReverseEtlCosmosAccess";
 import React, { useEffect, useRef, useState } from "react";
 
 const useStyles = makeStyles({
@@ -334,6 +338,10 @@ export const ReverseEtlApiChecks: React.FC<ReverseEtlApiChecksProps> = ({ isOpen
   const typedTableId = useId("reverse-etl-typed-table");
   const [columns, setColumns] = useState<ColumnInfo[]>([]);
   const [credential, setCredential] = useState<ConnectionCredential>("OAuth2");
+  // What the last access check found for the workspace identity on this container.
+  const [identityAccess, setIdentityAccess] = useState<{ principalId: string; canWrite: boolean }>();
+  // Whether the selected workspace has a workspace identity, once a step has found out.
+  const [identityExists, setIdentityExists] = useState<boolean>();
   const [connectionId, setConnectionId] = useState<string>();
   const [copyJobId, setCopyJobId] = useState<string>();
   const [runId, setRunId] = useState<string>();
@@ -360,6 +368,8 @@ export const ReverseEtlApiChecks: React.FC<ReverseEtlApiChecksProps> = ({ isOpen
 
   const selectWorkspace = (item?: FabricItem) => {
     setWorkspace(item);
+    setIdentityAccess(undefined);
+    setIdentityExists(undefined);
     setSources([]);
     setSource(undefined);
     setTables([]);
@@ -388,6 +398,9 @@ export const ReverseEtlApiChecks: React.FC<ReverseEtlApiChecksProps> = ({ isOpen
   const sourceId = source?.id ?? "";
   const copyJob = copyJobId ?? "";
   const documentEndpoint = userContext.databaseAccount?.properties?.documentEndpoint ?? "";
+  const accountId = userContext.databaseAccount?.id ?? "";
+  // Fabric names a workspace identity after its workspace.
+  const workspaceName = workspace?.displayName ?? workspaceId;
   const accountConnections = connections.filter((item) => isConnectionForAccount(item, documentEndpoint));
   const noSourceConnection: FabricConnection = {
     id: "",
@@ -491,8 +504,10 @@ export const ReverseEtlApiChecks: React.FC<ReverseEtlApiChecksProps> = ({ isOpen
           signal={signal}
           onRun={async (abort) => {
             const names = await listLakehouseTables(await fabric(), workspaceId, sourceId, abort);
-            setTables(names.map((name) => ({ schema: "", name })));
-            setTable(undefined);
+            const listed = names.map((name) => ({ schema: "", name }));
+            setTables(listed);
+            // A single table is the obvious choice; select it so the next steps are enabled.
+            setTable(listed.length === 1 ? listed[0] : undefined);
             setColumns([]);
             return t("reverseEtl.checks.listLakehouseTablesResult", { count: names.length });
           }}
@@ -511,7 +526,7 @@ export const ReverseEtlApiChecks: React.FC<ReverseEtlApiChecksProps> = ({ isOpen
           onRun={async (abort) => {
             const result = await listOneLakeTables(await storage(), workspaceId, sourceId, abort);
             setTables(result.tables);
-            setTable(undefined);
+            setTable(result.tables.length === 1 ? result.tables[0] : undefined);
             setColumns([]);
             return t("reverseEtl.checks.listOneLakeTablesResult", {
               tables: result.tables.length,
@@ -560,14 +575,17 @@ export const ReverseEtlApiChecks: React.FC<ReverseEtlApiChecksProps> = ({ isOpen
           purpose="check"
           scope="storage user_impersonation"
           resource="storage"
-          disabled={!table?.schema}
+          disabled={!copyTable}
+          hint={copyTable ? undefined : t("reverseEtl.checks.pickTableFirst")}
           signal={signal}
           onRun={async (abort) => {
+            const selected = copyTable as OneLakeTable;
             const result = await getOneLakeColumns(
               await storage(),
               workspaceId,
               sourceId,
-              table as OneLakeTable,
+              // Fabric's List Tables (and a typed name) can omit the schema; OneLake lists those tables under dbo.
+              { ...selected, schema: selected.schema || "dbo" },
               abort,
             );
             setColumns(result);
@@ -656,6 +674,138 @@ export const ReverseEtlApiChecks: React.FC<ReverseEtlApiChecksProps> = ({ isOpen
           getKey={(item) => item.type}
           getText={(item) => item.label}
         />
+        {(credential === "WorkspaceIdentity" || destination?.credentialType === "WorkspaceIdentity") && (
+          <>
+            <CheckRow
+              label={t("reverseEtl.checks.createWorkspaceIdentity")}
+              purpose="optional"
+              scope="Workspace.ReadWrite.All"
+              disabled={!workspace || identityExists === true}
+              hint={t("reverseEtl.checks.createWorkspaceIdentityHint")}
+              signal={signal}
+              onRun={async (abort) => {
+                const { identity, created } = await provisionWorkspaceIdentity(await fabric(), workspaceId, abort);
+                setIdentityExists(!!identity || undefined);
+                setIdentityAccess(undefined);
+                if (!identity) {
+                  return t("reverseEtl.checks.workspaceIdentityPending", { workspace: workspaceName });
+                }
+                return t(
+                  created ? "reverseEtl.checks.workspaceIdentityCreated" : "reverseEtl.checks.workspaceIdentityExists",
+                  {
+                    workspace: workspaceName,
+                    applicationId: identity.applicationId,
+                  },
+                );
+              }}
+            />
+            <CheckRow
+              label={t("reverseEtl.checks.checkIdentityAccess")}
+              purpose="optional"
+              scope="Workspace.Read.All · Azure: sqlRoleAssignments/read"
+              disabled={!workspace}
+              hint={workspace ? undefined : t("reverseEtl.checks.checkIdentityAccessNeedsWorkspace")}
+              signal={signal}
+              onRun={async (abort) => {
+                setIdentityAccess(undefined);
+                const identity = await getWorkspaceIdentity(await fabric(), workspaceId, abort);
+                setIdentityExists(!!identity);
+                if (!identity) {
+                  throw new Error(t("reverseEtl.checks.noWorkspaceIdentity", { workspace: workspaceName }));
+                }
+                const access = await getContainerAccess(
+                  accountId,
+                  identity.servicePrincipalId,
+                  databaseId,
+                  containerId,
+                  abort,
+                );
+                setIdentityAccess({ principalId: identity.servicePrincipalId, canWrite: access.canWrite });
+                if (!access.canWrite) {
+                  throw new Error(
+                    t("reverseEtl.checks.identityCannotWrite", {
+                      workspace: workspaceName,
+                      databaseId,
+                      containerId,
+                      roles: access.roles.length ? access.roles.join(", ") : t("reverseEtl.checks.noRoles"),
+                    }),
+                  );
+                }
+                return t("reverseEtl.checks.identityCanWrite", {
+                  workspace: workspaceName,
+                  databaseId,
+                  containerId,
+                  roles: access.roles.join(", "),
+                });
+              }}
+            />
+            <CheckRow
+              label={t("reverseEtl.checks.grantIdentityAccess")}
+              purpose="optional"
+              scope="Azure: sqlRoleAssignments/write"
+              disabled={!identityAccess || identityAccess.canWrite}
+              hint={t("reverseEtl.checks.grantIdentityAccessHint", { databaseId, containerId })}
+              signal={signal}
+              onRun={async (abort) => {
+                const { principalId } = identityAccess as { principalId: string };
+                await grantContainerWriteAccess(accountId, principalId, databaseId, containerId, abort);
+                setIdentityAccess({ principalId, canWrite: true });
+                return t("reverseEtl.checks.identityAccessGranted", {
+                  workspace: workspaceName,
+                  databaseId,
+                  containerId,
+                });
+              }}
+            />
+            <CheckRow
+              label={t("reverseEtl.checks.removeIdentityAccess")}
+              purpose="check"
+              scope="Workspace.Read.All · Azure: sqlRoleAssignments/delete"
+              disabled={!workspace || identityExists === false}
+              hint={t("reverseEtl.checks.removeIdentityAccessHint")}
+              signal={signal}
+              onRun={async (abort) => {
+                const identity = await getWorkspaceIdentity(await fabric(), workspaceId, abort);
+                setIdentityExists(!!identity);
+                if (!identity) {
+                  throw new Error(t("reverseEtl.checks.noWorkspaceIdentity", { workspace: workspaceName }));
+                }
+                const scopes = await removeAllAccess(accountId, identity.servicePrincipalId, abort);
+                setIdentityAccess({ principalId: identity.servicePrincipalId, canWrite: false });
+                // Show scopes relative to the account, for example "/dbs/ef12/colls/orders".
+                const relative = scopes.map((scope) =>
+                  scope.toLowerCase().startsWith(accountId.toLowerCase())
+                    ? scope.slice(accountId.length) || "/"
+                    : scope,
+                );
+                return relative.length
+                  ? t("reverseEtl.checks.identityAccessRemoved", {
+                      workspace: workspaceName,
+                      count: relative.length,
+                      scopes: relative.join(", "),
+                    })
+                  : t("reverseEtl.checks.identityHadNoAccess", { workspace: workspaceName });
+              }}
+            />
+            <CheckRow
+              label={t("reverseEtl.checks.deleteWorkspaceIdentity")}
+              purpose="check"
+              scope="Workspace.ReadWrite.All"
+              disabled={!workspace || identityExists === false}
+              hint={t("reverseEtl.checks.deleteWorkspaceIdentityHint")}
+              signal={signal}
+              onRun={async (abort) => {
+                const deleted = await deprovisionWorkspaceIdentity(await fabric(), workspaceId, abort);
+                setIdentityAccess(undefined);
+                if (!deleted) {
+                  return t("reverseEtl.checks.workspaceIdentityDeletePending", { workspace: workspaceName });
+                }
+                setIdentityExists(false);
+                return t("reverseEtl.checks.workspaceIdentityDeleted", { workspace: workspaceName });
+              }}
+            />
+          </>
+        )}
         <CheckRow
           label={t("reverseEtl.checks.createConnection")}
           purpose="optional"
@@ -682,11 +832,9 @@ export const ReverseEtlApiChecks: React.FC<ReverseEtlApiChecksProps> = ({ isOpen
             };
             setConnectionId(id);
             setConnections((current) => [...current, created]);
-            // A workspace identity often lacks Cosmos DB access, so only a connection with the user's own identity
-            // is selected automatically.
-            if (credential === "OAuth2") {
-              setDestination(created);
-            }
+            // The user just created it for this copy, so use it; Update copy job definition still checks that a
+            // workspace identity exists before using a workspace identity connection.
+            setDestination(created);
             return t("reverseEtl.checks.created", { id });
           }}
         />

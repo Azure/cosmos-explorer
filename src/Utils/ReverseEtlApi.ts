@@ -164,14 +164,76 @@ export const listItems = async (token: string, workspaceId: string, signal: Abor
     .map(toItem)
     .filter((item): item is FabricItem => !!item);
 
-// Workspace-identity connections can only authenticate when the workspace has an identity.
-export const hasWorkspaceIdentity = async (
+export interface WorkspaceIdentity {
+  applicationId: string;
+  // The Entra service principal object ID, which Cosmos DB role assignments use as principalId.
+  servicePrincipalId: string;
+}
+
+export const getWorkspaceIdentity = async (
   token: string,
   workspaceId: string,
   signal: AbortSignal,
-): Promise<boolean> => {
+): Promise<WorkspaceIdentity | undefined> => {
   const { body } = await request(getFabricEndpoints().api, token, `/workspaces/${guid(workspaceId)}`, signal);
-  return isRecord(body) && isRecord(body.workspaceIdentity) && !!stringField(body.workspaceIdentity, "applicationId");
+  const identity = isRecord(body) && isRecord(body.workspaceIdentity) ? body.workspaceIdentity : undefined;
+  const applicationId = identity && stringField(identity, "applicationId");
+  const servicePrincipalId = identity && stringField(identity, "servicePrincipalId");
+  return applicationId && servicePrincipalId
+    ? { applicationId: guid(applicationId), servicePrincipalId: guid(servicePrincipalId) }
+    : undefined;
+};
+
+// Workspace-identity connections can only authenticate when the workspace has an identity.
+export const hasWorkspaceIdentity = async (token: string, workspaceId: string, signal: AbortSignal): Promise<boolean> =>
+  !!(await getWorkspaceIdentity(token, workspaceId, signal));
+
+// Requires a workspace Admin. Returns the existing identity instead of provisioning a second one.
+// The browser can't read Location on a 202, so a long-running provision is resolved by polling the workspace.
+export const provisionWorkspaceIdentity = async (
+  token: string,
+  workspaceId: string,
+  signal: AbortSignal,
+  pollMs = 3000,
+): Promise<{ identity?: WorkspaceIdentity; created: boolean }> => {
+  const existing = await getWorkspaceIdentity(token, workspaceId, signal);
+  if (existing) {
+    return { identity: existing, created: false };
+  }
+  await request(getFabricEndpoints().api, token, `/workspaces/${guid(workspaceId)}/provisionIdentity`, signal, {
+    method: "POST",
+  });
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const identity = await getWorkspaceIdentity(token, workspaceId, signal);
+    if (identity) {
+      return { identity, created: true };
+    }
+    await delay(pollMs, signal);
+  }
+  return { created: true };
+};
+
+// Requires a workspace Admin. Connections that use this workspace's identity stop working once it's gone.
+// Like provisioning, a 202 is resolved by polling the workspace. Returns false if it was still present after polling.
+export const deprovisionWorkspaceIdentity = async (
+  token: string,
+  workspaceId: string,
+  signal: AbortSignal,
+  pollMs = 3000,
+): Promise<boolean> => {
+  if (!(await getWorkspaceIdentity(token, workspaceId, signal))) {
+    return true;
+  }
+  await request(getFabricEndpoints().api, token, `/workspaces/${guid(workspaceId)}/deprovisionIdentity`, signal, {
+    method: "POST",
+  });
+  for (let attempt = 0; attempt < 20; attempt++) {
+    if (!(await getWorkspaceIdentity(token, workspaceId, signal))) {
+      return true;
+    }
+    await delay(pollMs, signal);
+  }
+  return false;
 };
 
 export const listLakehouseTables = async (
