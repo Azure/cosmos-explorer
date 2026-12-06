@@ -126,13 +126,31 @@ describe("AddCollectionPanel", () => {
   describe("full-text creation validation", () => {
     beforeEach(() => {
       jest.clearAllMocks();
-      updateUserContext({ apiType: "SQL" });
+      updateUserContext({ apiType: "SQL", features: { ...userContext.features, enableStopwordCustomization: true } });
       jest.mocked(createCollection).mockResolvedValue(undefined);
       jest.spyOn(AddCollectionPanelUtility, "scrollToSection").mockImplementation(() => undefined);
       jest.spyOn(props.explorer, "refreshAllDatabases").mockResolvedValue(undefined);
     });
 
     afterEach(() => jest.restoreAllMocks());
+
+    it("hides stopword customization when the feature flag is off", () => {
+      updateUserContext({ features: { ...userContext.features, enableStopwordCustomization: false } });
+      render(
+        <AddCollectionPanel
+          {...props}
+          targetAccountOverride={{
+            subscriptionId: "subscription",
+            resourceGroup: "group",
+            accountName: "account",
+            capabilities: [{ name: "EnableNoSQLFullTextSearchPreviewFeatures", description: "" }],
+          }}
+        />,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Container Full Text Search Policy" }));
+      expect(screen.getByRole("button", { name: "Add full text path" })).toBeVisible();
+      expect(screen.queryByLabelText("Customize stopwords with standard analysis")).toBeNull();
+    });
 
     it.each([false, true])(
       "blocks invalid stopwords and allows correction with vector capability %s",

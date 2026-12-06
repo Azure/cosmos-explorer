@@ -38,6 +38,7 @@ import { StopwordSettings } from "Explorer/Controls/FullTextSeach/StopwordSettin
 import { CosmosFluentProvider } from "Explorer/Theme/ThemeUtil";
 import { t } from "Localization";
 import * as React from "react";
+import { userContext } from "UserContext";
 import { isFullTextSearchPreviewFeaturesEnabled } from "Utils/CapabilityUtils";
 
 export interface FullTextPoliciesComponentProps {
@@ -333,7 +334,10 @@ export const FullTextPoliciesComponent: React.FunctionComponent<FullTextPolicies
   const initialPolicy = React.useRef(incomingPolicy);
   const callbacks = React.useRef({ onFullTextPathChange, onChangesDiscarded });
   callbacks.current = { onFullTextPathChange, onChangesDiscarded };
-  const canCustomize = allowStopwordCustomization && isFullTextSearchPreviewFeaturesEnabled(targetAccountOverride);
+  const canCustomize =
+    allowStopwordCustomization &&
+    userContext.features.enableStopwordCustomization &&
+    isFullTextSearchPreviewFeaturesEnabled(targetAccountOverride);
   const showStopwords = canCustomize && (isEditing || policy.package === "standard");
   const supported = isSupportedFullTextPolicy(policy);
   const hasCustomization =

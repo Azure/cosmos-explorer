@@ -6,7 +6,7 @@ import {
   ContainerPolicyComponentProps,
 } from "../Settings/SettingsSubComponents/ContainerPolicyComponent";
 import React from "react";
-import { ApiType, updateUserContext } from "UserContext";
+import { ApiType, updateUserContext, userContext } from "UserContext";
 import { isFullTextSearchPreviewFeaturesEnabled } from "Utils/CapabilityUtils";
 import { FullTextPoliciesComponent, getFullTextLanguageOptions } from "./FullTextPoliciesComponent";
 
@@ -38,9 +38,16 @@ describe("FullTextPoliciesComponent", () => {
     futurePolicyField: "preserved",
   };
 
+  const originalFeatures = userContext.features;
+  const setStopwordFlag = (enableStopwordCustomization: boolean): void =>
+    updateUserContext({ features: { ...userContext.features, enableStopwordCustomization } });
+
   beforeEach(() => {
     updateUserContext({ apiType: "SQL", databaseAccount: account });
+    setStopwordFlag(true);
   });
+
+  afterAll(() => updateUserContext({ features: originalFeatures }));
 
   describe("ContainerPolicyComponent full-text editing", () => {
     const baseline: FullTextPolicy = {
@@ -212,6 +219,38 @@ describe("FullTextPoliciesComponent", () => {
         expect(getFullTextLanguageOptions(false, target)).toHaveLength(apiType === "SQL" && targetPreview ? 7 : 1);
       }
     }
+  });
+
+  it("hides stopword customization from a new policy unless the feature flag is enabled", () => {
+    setStopwordFlag(false);
+    const legacy: FullTextPolicy = { defaultLanguage: "en-US", fullTextPaths: [{ path: "/text", language: "en-US" }] };
+    const changed = jest.fn();
+    render(
+      <FullTextPoliciesComponent fullTextPolicy={legacy} onFullTextPathChange={changed} allowStopwordCustomization />,
+    );
+    expect(screen.getByRole("combobox", { name: /^Default language/ })).toBeVisible();
+    expect(screen.getByRole("textbox", { name: /^Path/ })).toHaveValue("/text");
+    expect(screen.queryByRole("checkbox", { name: "Customize stopwords with standard analysis" })).toBeNull();
+    expect(screen.queryByRole("group", { name: /stopwords/i })).toBeNull();
+    expect(screen.queryByText(/customization is not enabled for this connection/)).toBeNull();
+    expect(changed).toHaveBeenLastCalledWith(legacy, [{ path: "/text" }], true);
+  });
+
+  it("keeps an existing customized policy read-only while the feature flag is off", () => {
+    setStopwordFlag(false);
+    const changed = jest.fn();
+    render(
+      <FullTextPoliciesComponent
+        fullTextPolicy={policy}
+        onFullTextPathChange={changed}
+        allowStopwordCustomization
+        isEditing
+      />,
+    );
+    expect(screen.queryByRole("group", { name: /stopwords/i })).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: "Inherit the container's language and stopwords" })).toBeNull();
+    expect(screen.getByText(/customization is not enabled for this connection/)).toBeVisible();
+    expect(changed).toHaveBeenLastCalledWith(policy, [], true);
   });
 
   it("preserves a custom policy when the preview capability is unavailable", () => {
