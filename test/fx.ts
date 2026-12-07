@@ -145,10 +145,11 @@ export function getConnectionStringAccountName(accountType: ConnectionStringTest
 type TestExplorerUrlOptions = {
   iframeSrc?: string;
   enablecontainercopy?: boolean;
+  enablestopwordcustomization?: boolean;
 };
 
 export async function getTestExplorerUrl(accountType: TestAccount, options?: TestExplorerUrlOptions): Promise<string> {
-  const { iframeSrc, enablecontainercopy } = options ?? {};
+  const { iframeSrc, enablecontainercopy, enablestopwordcustomization } = options ?? {};
 
   // We can't retrieve AZ CLI credentials from the browser so we get them here.
   const token = await getAzureCLICredentialsToken();
@@ -167,6 +168,9 @@ export async function getTestExplorerUrl(accountType: TestAccount, options?: Tes
   // There seem to be occasional CORS issues with calling the copilot APIs (/api/tokens/sampledataconnection/v2, for example)
   // For now, since we don't test copilot, we can disable the copilot APIs by setting the feature flag to false.
   params.set("feature.enableCopilot", "false");
+  if (enablestopwordcustomization) {
+    params.set("feature.enableStopwordCustomization", "true");
+  }
 
   const nosqlRbacToken = process.env.NOSQL_TESTACCOUNT_TOKEN;
 
@@ -672,8 +676,13 @@ export class DataExplorer {
   }
 
   /** Opens the Data Explorer app using the specified test account (and optionally, the provided IFRAME src url). */
-  static async open(page: Page, testAccount: TestAccount, iframeSrc?: string): Promise<DataExplorer> {
-    const url = await getTestExplorerUrl(testAccount, { iframeSrc });
+  static async open(
+    page: Page,
+    testAccount: TestAccount,
+    iframeSrc?: string,
+    options?: Pick<TestExplorerUrlOptions, "enablestopwordcustomization">,
+  ): Promise<DataExplorer> {
+    const url = await getTestExplorerUrl(testAccount, { iframeSrc, ...options });
     await page.goto(url);
     return DataExplorer.waitForExplorer(page);
   }

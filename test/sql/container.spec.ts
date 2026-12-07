@@ -168,7 +168,7 @@ test.describe("Full-text stopwords", () => {
     if (!databaseId) {
       throw new Error("The stopword test database has not been created.");
     }
-    const current = await DataExplorer.open(page, TestAccount.SQL);
+    const current = await DataExplorer.open(page, TestAccount.SQL, undefined, { enablestopwordcustomization: true });
     const containerNode = await current.waitForContainerNode(databaseId, containerId);
     await containerNode.expand();
     await current.frame.getByTestId(`TreeNodeContainer:${databaseId}/${containerId}/Scale & Settings`).press("Enter");
