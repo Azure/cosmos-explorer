@@ -592,7 +592,7 @@ export const FullTextPoliciesComponent: React.FunctionComponent<FullTextPolicies
                       <Stack>
                         <Dropdown
                           label={t("fullTextPolicy.language")}
-                          disabled={pathLocked || inherited}
+                          disabled={pathLocked || (inherited && showStopwords)}
                           styles={dropdownStyles}
                           options={languageOptions(path.language ?? defaultLanguage)}
                           selectedKey={path.language ?? defaultLanguage}

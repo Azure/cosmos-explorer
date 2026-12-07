@@ -236,6 +236,29 @@ describe("FullTextPoliciesComponent", () => {
     expect(changed).toHaveBeenLastCalledWith(legacy, [{ path: "/text" }], true);
   });
 
+  it("allows language overrides for legacy paths when stopword customization is disabled", () => {
+    setStopwordFlag(false);
+    const legacy: FullTextPolicy = { defaultLanguage: "en-US", fullTextPaths: [{ path: "/text" }] };
+    const changed = jest.fn();
+    render(
+      <FullTextPoliciesComponent
+        fullTextPolicy={legacy}
+        onFullTextPathChange={changed}
+        allowStopwordCustomization
+        isEditing
+      />,
+    );
+
+    const language = screen.getByRole("combobox", { name: /^Language/ });
+    expect(language).toBeEnabled();
+    fireEvent.click(language);
+    fireEvent.click(screen.getByRole("option", { name: "French", exact: true }));
+
+    expect(changed.mock.calls[changed.mock.calls.length - 1][0].fullTextPaths).toEqual([
+      { path: "/text", language: "fr-FR" },
+    ]);
+  });
+
   it("keeps an existing customized policy read-only while the feature flag is off", () => {
     setStopwordFlag(false);
     const changed = jest.fn();
