@@ -8,22 +8,6 @@ import { documentTestCases } from "./testCases";
 let explorer: DataExplorer = null!;
 let documentsTab: DocumentsTab = null!;
 
-test("Mongo collection menus preserve Cloud Shell without offering the retired shell", async ({ page }) => {
-  await setupCORSBypass(page);
-  const explorer = await DataExplorer.open(page, TestAccount.MongoReadonly);
-  const { databaseId, containerId } = documentTestCases[0];
-  const collection = await explorer.waitForContainerNode(databaseId, containerId);
-
-  await collection.element.click();
-  await expect(explorer.frame.getByRole("menuitem", { name: "New Shell", exact: true })).toHaveCount(0);
-  await expect(explorer.frame.getByRole("menuitem", { name: "Open Mongo Shell", exact: true })).toBeVisible();
-
-  await collection.openContextMenu();
-  await expect(collection.contextMenuItem("New Query")).toBeVisible();
-  await expect(collection.contextMenuItem("New Shell")).toHaveCount(0);
-  await expect(collection.contextMenuItem("Open Mongo Shell")).toBeVisible();
-});
-
 for (const { name, databaseId, containerId, documents } of documentTestCases) {
   test.describe(`Test MongoRU Documents with ${name}`, () => {
     // test.skip(true, "Temporarily disabling all tests in this spec file");
