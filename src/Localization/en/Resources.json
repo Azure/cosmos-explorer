@@ -375,7 +375,6 @@
     "newSqlQuery": "New SQL Query",
     "newQuery": "New Query",
     "openMongoShell": "Open Mongo Shell",
-    "newShell": "New Shell",
     "openCassandraShell": "Open Cassandra Shell",
     "newStoredProcedure": "New Stored Procedure",
     "newUdf": "New UDF",
@@ -487,9 +486,6 @@
       "resolveConflictFailed": "Resolve conflict failed",
       "deleteConflictFailed": "Delete conflict failed",
       "refreshGridFailed": "Refresh documents grid failed"
-    },
-    "mongoShell": {
-      "title": "Mongo Shell"
     }
   },
   "panes": {

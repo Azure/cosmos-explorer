@@ -115,18 +115,15 @@ export const createCollectionContextMenuButton = (
       label: t(Keys.contextMenu.newQuery),
     });
 
-    items.push({
-      iconSrc: HostedTerminalIcon,
-      onClick: () => {
-        const selectedCollection: ViewModels.Collection = useSelectedNode.getState().findSelectedCollection();
-        if (userContext.features.enableCloudShell) {
+    if (userContext.features.enableCloudShell) {
+      items.push({
+        iconSrc: HostedTerminalIcon,
+        onClick: () => {
           container.openNotebookTerminal(ViewModels.TerminalKind.Mongo);
-        } else {
-          selectedCollection && selectedCollection.onNewMongoShellClick();
-        }
-      },
-      label: userContext.features.enableCloudShell ? t(Keys.contextMenu.openMongoShell) : t(Keys.contextMenu.newShell),
-    });
+        },
+        label: t(Keys.contextMenu.openMongoShell),
+      });
+    }
   }
 
   if (userContext.features.enableCloudShell && userContext.apiType === "Cassandra") {
