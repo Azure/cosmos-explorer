@@ -7,14 +7,88 @@ import { DatabaseAccount } from "../../../Contracts/DataModels";
 import { CollectionBase, TerminalKind } from "../../../Contracts/ViewModels";
 import { ApiType, updateUserContext, userContext } from "../../../UserContext";
 import Explorer from "../../Explorer";
+import { createCollectionContextMenuButton } from "../../ContextMenuButtonFactory";
+import Collection from "../../Tree/Collection";
 import { useDatabases } from "../../useDatabases";
 import { useSelectedNode } from "../../useSelectedNode";
 import * as CommandBarComponentButtonFactory from "./CommandBarComponentButtonFactory";
+
+jest.mock("../../Explorer");
 
 describe("CommandBarComponentButtonFactory tests", () => {
   let mockExplorer: Explorer;
 
   afterEach(() => useSelectedNode.getState().setSelectedNode(undefined));
+
+  describe("Mongo shell actions", () => {
+    let originalUserContext: typeof userContext;
+    let explorer: jest.Mocked<Explorer>;
+    let collection: Collection;
+
+    beforeEach(() => {
+      originalUserContext = { ...userContext };
+      updateUserContext({
+        apiType: "Mongo",
+        features: extractFeatures(new URLSearchParams()),
+      });
+      explorer = jest.mocked(new Explorer());
+      collection = new Collection(explorer, "database", {
+        id: "collection",
+        _rid: "rid",
+        _self: "self",
+        _etag: "etag",
+        _ts: 0,
+      });
+      useSelectedNode.getState().setSelectedNode(collection);
+    });
+
+    afterEach(() => {
+      updateUserContext(originalUserContext);
+      jest.clearAllMocks();
+    });
+
+    it("removes shell actions when Cloud Shell is disabled without hiding Mongo queries", () => {
+      updateUserContext({ features: { ...userContext.features, enableCloudShell: false } });
+
+      const menu = createCollectionContextMenuButton(explorer, collection);
+      expect(menu.some((item) => item.label === "New Query")).toBe(true);
+      expect(menu.some((item) => item.label === "New Shell" || item.label === "Open Mongo Shell")).toBe(false);
+      expect(
+        CommandBarComponentButtonFactory.createContextCommandBarButtons(explorer, useSelectedNode.getState()),
+      ).toEqual([]);
+    });
+
+    it("preserves Cloud Shell in both the collection menu and command bar", () => {
+      updateUserContext({ features: { ...userContext.features, enableCloudShell: true } });
+
+      const menu = createCollectionContextMenuButton(explorer, collection);
+      const shellItem = menu.find((item) => item.label === "Open Mongo Shell");
+      expect(shellItem).toBeDefined();
+      expect(menu.some((item) => item.label === "New Shell")).toBe(false);
+      shellItem.onClick();
+
+      const buttons = CommandBarComponentButtonFactory.createContextCommandBarButtons(
+        explorer,
+        useSelectedNode.getState(),
+      );
+      const shellButton = buttons.find((button) => button.commandButtonLabel === "Open Mongo Shell");
+      expect(shellButton).toBeDefined();
+      shellButton.onCommandClick(new KeyboardEvent("keydown", { key: "Enter" }));
+
+      expect(explorer.openNotebookTerminal).toHaveBeenCalledTimes(2);
+      expect(explorer.openNotebookTerminal).toHaveBeenNthCalledWith(1, TerminalKind.Mongo);
+      expect(explorer.openNotebookTerminal).toHaveBeenNthCalledWith(2, TerminalKind.Mongo);
+    });
+
+    it("keeps the command bar shell hidden when no collection is selected", () => {
+      updateUserContext({ features: { ...userContext.features, enableCloudShell: true } });
+      useSelectedNode.getState().setSelectedNode(undefined);
+
+      expect(
+        CommandBarComponentButtonFactory.createContextCommandBarButtons(explorer, useSelectedNode.getState()),
+      ).toEqual([]);
+    });
+  });
 
   describe("Open Cassandra Shell button", () => {
     const openCassandraShellBtnLabel = "Open Cassandra Shell";

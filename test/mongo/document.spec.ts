@@ -1,12 +1,32 @@
 import { expect, test } from "@playwright/test";
 
 import { setupCORSBypass } from "../CORSBypass";
-import { CommandBarButton, DataExplorer, DocumentsTab, TestAccount } from "../fx";
+import { CommandBarButton, DataExplorer, DocumentsTab, getTestExplorerUrl, TestAccount } from "../fx";
 import { retry, serializeMongoToJson, setPartitionKeys } from "../testData";
 import { documentTestCases } from "./testCases";
 
 let explorer: DataExplorer = null!;
 let documentsTab: DocumentsTab = null!;
+
+test("Mongo collection menus do not offer the retired shell when Cloud Shell is disabled", async ({ page }) => {
+  await setupCORSBypass(page);
+  const url = await getTestExplorerUrl(TestAccount.MongoReadonly, {
+    iframeSrc: "explorer.html?platform=Portal&disablePortalInitCache&feature.enableCloudShell=false",
+  });
+  await page.goto(url);
+  const explorer = await DataExplorer.waitForExplorer(page);
+  const { databaseId, containerId } = documentTestCases[0];
+  const collection = await explorer.waitForContainerNode(databaseId, containerId);
+
+  await collection.element.click();
+  await expect(explorer.frame.getByRole("button", { name: "New Shell", exact: true })).toHaveCount(0);
+  await expect(explorer.frame.getByRole("button", { name: "Open Mongo Shell", exact: true })).toHaveCount(0);
+
+  await collection.openContextMenu();
+  await expect(collection.contextMenuItem("New Query")).toBeVisible();
+  await expect(collection.contextMenuItem("New Shell")).toHaveCount(0);
+  await expect(collection.contextMenuItem("Open Mongo Shell")).toHaveCount(0);
+});
 
 for (const { name, databaseId, containerId, documents } of documentTestCases) {
   test.describe(`Test MongoRU Documents with ${name}`, () => {
