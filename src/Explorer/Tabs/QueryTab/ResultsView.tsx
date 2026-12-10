@@ -41,6 +41,7 @@ import { useQueryTabStyles } from "Explorer/Tabs/QueryTab/Styles";
 import React, { useCallback, useEffect, useState } from "react";
 import { userContext } from "UserContext";
 import { logConsoleProgress } from "Utils/NotificationConsoleUtils";
+import { getQueryExecutionSettings } from "Utils/QueryUtils";
 import create from "zustand";
 import { client } from "../../../Common/CosmosClient";
 import { handleError } from "../../../Common/ErrorHandlingUtils";
@@ -601,14 +602,19 @@ export const IndexAdvisorTab: React.FC<{
       };
 
       const cosmosClient = client();
+      const { enableQueryControl, maxDegreeOfParallelism } = getQueryExecutionSettings();
 
+      // Index metrics are returned with each response, so one response is enough. Re-running the whole
+      // query here would bypass the RU limit and repeat the full cost of a fan-out scan.
       const sdkResponse = await cosmosClient
         .database(databaseId)
         .container(containerId)
         .items.query(querySpec, {
           populateIndexMetrics: true,
+          enableQueryControl,
+          maxDegreeOfParallelism,
         })
-        .fetchAll();
+        .fetchNext();
 
       const parsedMetrics =
         typeof sdkResponse.indexMetrics === "string" ? JSON.parse(sdkResponse.indexMetrics) : sdkResponse.indexMetrics;

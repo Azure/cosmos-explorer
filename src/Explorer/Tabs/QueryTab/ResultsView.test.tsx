@@ -5,13 +5,21 @@ import { IndexAdvisorTab, ResultsView } from "Explorer/Tabs/QueryTab/ResultsView
 import React from "react";
 
 const mockReplace = jest.fn();
+const mockQuery = jest.fn();
 const mockFetchAll = jest.fn();
+const mockFetchNext = jest.fn();
 const mockRead = jest.fn();
 const mockLogConsoleProgress = jest.fn();
 const mockHandleError = jest.fn();
+const mockGetQueryExecutionSettings = jest.fn();
 
 jest.mock("Explorer/Controls/Editor/EditorReact", () => ({
   EditorReact: () => null,
+}));
+
+jest.mock("Utils/QueryUtils", () => ({
+  ...jest.requireActual("Utils/QueryUtils"),
+  getQueryExecutionSettings: () => mockGetQueryExecutionSettings(),
 }));
 
 const indexMetricsResponse = {
@@ -63,9 +71,10 @@ jest.mock("Common/CosmosClient", () => ({
     database: () => ({
       container: () => ({
         items: {
-          query: () => ({
-            fetchAll: mockFetchAll,
-          }),
+          query: (...args: unknown[]) => {
+            mockQuery(...args);
+            return { fetchAll: mockFetchAll, fetchNext: mockFetchNext };
+          },
         },
         read: mockRead,
         replace: mockReplace,
@@ -92,6 +101,12 @@ jest.mock("../../../Common/ErrorHandlingUtils", () => ({
 beforeEach(() => {
   jest.clearAllMocks();
   mockFetchAll.mockResolvedValue({ indexMetrics: indexMetricsResponse });
+  mockFetchNext.mockResolvedValue({ indexMetrics: indexMetricsResponse });
+  mockGetQueryExecutionSettings.mockReturnValue({
+    ruThreshold: 5000,
+    enableQueryControl: true,
+    maxDegreeOfParallelism: 1,
+  });
 });
 
 describe("ResultsView RU threshold notice", () => {
@@ -162,7 +177,25 @@ describe("IndexAdvisorTab Basic Tests", () => {
         containerId="col1"
       />,
     );
-    await waitFor(() => expect(mockFetchAll).toHaveBeenCalled());
+    await waitFor(() => expect(mockFetchNext).toHaveBeenCalled());
+  });
+
+  test("fetches index metrics from one response with the RU-limit execution settings", async () => {
+    render(
+      <IndexAdvisorTab
+        queryResults={mockQueryResults}
+        queryEditorContent="SELECT * FROM c WHERE c.sId = 1"
+        databaseId="db1"
+        containerId="col1"
+      />,
+    );
+    await waitFor(() => expect(mockFetchNext).toHaveBeenCalledTimes(1));
+    expect(mockQuery).toHaveBeenCalledWith(
+      { query: "SELECT * FROM c WHERE c.sId = 1" },
+      expect.objectContaining({ populateIndexMetrics: true, enableQueryControl: true, maxDegreeOfParallelism: 1 }),
+    );
+    expect(mockFetchAll).not.toHaveBeenCalled();
+    expect(await screen.findByText("/foo/?")).toBeInTheDocument();
   });
 
   test("displays content after loading", async () => {
@@ -175,7 +208,7 @@ describe("IndexAdvisorTab Basic Tests", () => {
       />,
     );
     // Wait for the component to finish loading
-    await waitFor(() => expect(mockFetchAll).toHaveBeenCalled());
+    await waitFor(() => expect(mockFetchNext).toHaveBeenCalled());
     // Component should have rendered some content
     expect(screen.getByText(/Index Advisor/i)).toBeInTheDocument();
   });
@@ -193,7 +226,7 @@ describe("IndexAdvisorTab Basic Tests", () => {
   });
 
   test("handles error when fetch fails", async () => {
-    mockFetchAll.mockRejectedValueOnce(new Error("fetch failed"));
+    mockFetchNext.mockRejectedValueOnce(new Error("fetch failed"));
     render(
       <IndexAdvisorTab
         queryResults={mockQueryResults}
