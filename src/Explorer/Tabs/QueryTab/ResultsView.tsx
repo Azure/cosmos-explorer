@@ -9,6 +9,8 @@ import {
   DataGridHeader,
   DataGridHeaderCell,
   DataGridRow,
+  MessageBar,
+  MessageBarBody,
   SelectTabData,
   SelectTabEvent,
   Spinner,
@@ -39,11 +41,13 @@ import { useQueryTabStyles } from "Explorer/Tabs/QueryTab/Styles";
 import React, { useCallback, useEffect, useState } from "react";
 import { userContext } from "UserContext";
 import { logConsoleProgress } from "Utils/NotificationConsoleUtils";
+import { getQueryExecutionSettings } from "Utils/QueryUtils";
 import create from "zustand";
 import { client } from "../../../Common/CosmosClient";
 import { handleError } from "../../../Common/ErrorHandlingUtils";
 import { ResultsViewProps } from "./QueryResultSection";
 import { useIndexAdvisorStyles } from "./StylesAdvisor";
+import { Keys, t } from "Localization";
 enum ResultsTabs {
   Results = "results",
   QueryStats = "queryStats",
@@ -66,6 +70,8 @@ const ResultsTab: React.FC<ResultsViewProps> = ({ queryResults, isMongoDB, execu
     const { firstItemIndex, itemCount } = queryResults;
     await executeQueryDocumentsPage(firstItemIndex + itemCount - 1);
   };
+
+  const ruThresholdContext = queryResults.ruThresholdContext;
 
   const ExportResults: React.FC = () => {
     const [showDropdown, setShowDropdown] = useState(false);
@@ -235,6 +241,19 @@ const ResultsTab: React.FC<ResultsViewProps> = ({ queryResults, isMongoDB, execu
 
   return (
     <>
+      {queryResults.ruThresholdExceeded && ruThresholdContext && (
+        <MessageBar intent="warning" layout="multiline" className={styles.queryResultsMessageBar}>
+          <MessageBarBody>
+            <div>
+              {t(Keys.tabs.query.ruLimitExceeded, {
+                charge: queryResults.requestCharge.toLocaleString(),
+                limit: ruThresholdContext.limit.toLocaleString(),
+              })}
+            </div>
+            {!ruThresholdContext.queryControlEnabled && <div>{t(Keys.tabs.query.ruLimitQueryControlHint)}</div>}
+          </MessageBarBody>
+        </MessageBar>
+      )}
       <div className={styles.queryResultsBar}>
         <div>
           {queryResults.itemCount > 0 ? `${queryResults.firstItemIndex} - ${queryResults.lastItemIndex}` : `0 - 0`}
@@ -583,14 +602,19 @@ export const IndexAdvisorTab: React.FC<{
       };
 
       const cosmosClient = client();
+      const { enableQueryControl, maxDegreeOfParallelism } = getQueryExecutionSettings();
 
+      // Index metrics are returned with each response, so one response is enough. Re-running the whole
+      // query here would bypass the RU limit and repeat the full cost of a fan-out scan.
       const sdkResponse = await cosmosClient
         .database(databaseId)
         .container(containerId)
         .items.query(querySpec, {
           populateIndexMetrics: true,
+          enableQueryControl,
+          maxDegreeOfParallelism,
         })
-        .fetchAll();
+        .fetchNext();
 
       const parsedMetrics =
         typeof sdkResponse.indexMetrics === "string" ? JSON.parse(sdkResponse.indexMetrics) : sdkResponse.indexMetrics;
