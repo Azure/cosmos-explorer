@@ -15,8 +15,8 @@ test("Mongo collection menus preserve Cloud Shell without offering the retired s
   const collection = await explorer.waitForContainerNode(databaseId, containerId);
 
   await collection.element.click();
-  await expect(explorer.frame.getByRole("button", { name: "New Shell", exact: true })).toHaveCount(0);
-  await expect(explorer.frame.getByRole("button", { name: "Open Mongo Shell", exact: true })).toBeVisible();
+  await expect(explorer.frame.getByRole("menuitem", { name: "New Shell", exact: true })).toHaveCount(0);
+  await expect(explorer.frame.getByRole("menuitem", { name: "Open Mongo Shell", exact: true })).toBeVisible();
 
   await collection.openContextMenu();
   await expect(collection.contextMenuItem("New Query")).toBeVisible();
