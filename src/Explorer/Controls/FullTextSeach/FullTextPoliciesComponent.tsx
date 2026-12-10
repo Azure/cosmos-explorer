@@ -334,10 +334,10 @@ export const FullTextPoliciesComponent: React.FunctionComponent<FullTextPolicies
   const initialPolicy = React.useRef(incomingPolicy);
   const callbacks = React.useRef({ onFullTextPathChange, onChangesDiscarded });
   callbacks.current = { onFullTextPathChange, onChangesDiscarded };
-  const canCustomize =
-    allowStopwordCustomization &&
-    userContext.features.enableStopwordCustomization &&
-    isFullTextSearchPreviewFeaturesEnabled(targetAccountOverride);
+  // The feature flag only hides stopword controls; it must not lock the rest of an existing policy.
+  const canEditCustomizedPolicy =
+    allowStopwordCustomization && isFullTextSearchPreviewFeaturesEnabled(targetAccountOverride);
+  const canCustomize = canEditCustomizedPolicy && userContext.features.enableStopwordCustomization;
   const showStopwords = canCustomize && (isEditing || policy.package === "standard");
   const supported = isSupportedFullTextPolicy(policy);
   const hasCustomization =
@@ -347,7 +347,7 @@ export const FullTextPoliciesComponent: React.FunctionComponent<FullTextPolicies
       (path) =>
         path.stopWordListKind !== undefined || path.addStopWords !== undefined || path.removeStopWords !== undefined,
     );
-  const readOnly = !supported || (hasCustomization && !canCustomize);
+  const readOnly = !supported || (hasCustomization && !canEditCustomizedPolicy);
   const defaultsLocked = readOnly || (isEditing && fullTextIndexes.length > 0);
   const defaultLanguage = getFullTextDefaultLanguage(policy);
   const canToggleCustomization =
@@ -380,9 +380,9 @@ export const FullTextPoliciesComponent: React.FunctionComponent<FullTextPolicies
     callbacks.current.onFullTextPathChange(
       policy,
       isEditing ? fullTextIndexes : policy.fullTextPaths.map(({ path }) => ({ path })),
-      readOnly || isFullTextPolicyValid(policy, isEditing ? fullTextIndexes : emptyIndexes),
+      readOnly || isFullTextPolicyValid(policy, isEditing ? fullTextIndexes : emptyIndexes, canCustomize),
     );
-  }, [policy, isEditing, fullTextIndexes, readOnly]);
+  }, [policy, isEditing, fullTextIndexes, readOnly, canCustomize]);
 
   const updatePath = (index: number, update: (path: FullTextPath) => FullTextPath): void =>
     setPolicy((current) => ({
@@ -401,9 +401,7 @@ export const FullTextPoliciesComponent: React.FunctionComponent<FullTextPolicies
   return (
     <CosmosFluentProvider className={styles.editor}>
       <Stack tokens={{ childrenGap: 4 }}>
-        {readOnly && (
-          <div role="status">{t(supported ? "fullTextPolicy.capabilityRequired" : "fullTextPolicy.unsupported")}</div>
-        )}
+        {!supported && <div role="status">{t("fullTextPolicy.unsupported")}</div>}
         <Stack style={{ marginBottom: 10 }}>
           <Dropdown
             label={t("fullTextPolicy.defaultLanguage")}
@@ -419,6 +417,7 @@ export const FullTextPoliciesComponent: React.FunctionComponent<FullTextPolicies
             }}
           ></Dropdown>
         </Stack>
+        {defaultsLocked && !readOnly && <div role="status">{t("fullTextPolicy.defaultLocked")}</div>}
         {canCustomize && canToggleCustomization && (
           <Checkbox
             label={t("fullTextPolicy.customize")}
@@ -464,7 +463,6 @@ export const FullTextPoliciesComponent: React.FunctionComponent<FullTextPolicies
         {showStopwords && (
           <>
             {!isEditing && <div>{t("fullTextPolicy.customizeDescription")}</div>}
-            {defaultsLocked && !readOnly && <div role="status">{t("fullTextPolicy.defaultLocked")}</div>}
             <StopwordSettings
               label={t("fullTextPolicy.defaultStopwords")}
               description={t("fullTextPolicy.defaultDescription")}
@@ -489,7 +487,8 @@ export const FullTextPoliciesComponent: React.FunctionComponent<FullTextPolicies
             : policy.fullTextPaths.some((entry, entryIndex) => entryIndex !== index && entry.path === path.path)
             ? t("fullTextPolicy.pathDuplicate")
             : undefined;
-          const needsAttention = !pathLocked && (pathError || getStopwordValidationError(path, policy.package));
+          const needsAttention =
+            !pathLocked && (pathError || (canCustomize && getStopwordValidationError(path, policy.package)));
           const analysisMode = t(inherited ? "fullTextPolicy.inheritsDefaults" : "fullTextPolicy.overridesDefaults");
           const pathSummary = indexed
             ? t("fullTextPolicy.indexedPathSummary", { mode: analysisMode })
