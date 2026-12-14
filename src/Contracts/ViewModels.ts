@@ -172,7 +172,6 @@ export interface Collection extends CollectionBase {
     splitterDirection?: "horizontal" | "vertical",
     queryViewSizePercent?: number,
   ): void;
-  onNewMongoShellClick(): void;
   onNewStoredProcedureClick(source: Collection, event?: MouseEvent): void;
   onNewUserDefinedFunctionClick(source: Collection, event?: MouseEvent): void;
   onNewTriggerClick(source: Collection, event?: MouseEvent): void;
@@ -385,7 +384,6 @@ export enum CollectionTabKind {
   Query = 5,
   Graph = 6,
   QueryTables = 9,
-  MongoShell = 10,
   DatabaseSettings = 11,
   Conflicts = 12,
   Notebook = 13 /* Deprecated */,
