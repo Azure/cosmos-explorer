@@ -172,8 +172,19 @@ module.exports = function (_env = {}, argv = {}) {
     }),
     new CreateFileWebpack({
       path: "./dist",
-      fileName: "version.txt",
-      content: `${gitSha.trim()} ${new Date().toUTCString()}`,
+      fileName: "version.json",
+      content: JSON.stringify({
+        schemaVersion: 1,
+        service: "Data Explorer",
+        version: process.env.GITHUB_ACTIONS
+          ? `2.0.0-github-${gitSha.trim()}`
+          : process.env.BUILD_BUILDID
+          ? `2.0.0-ado-${gitSha.trim()}`
+          : gitSha.trim(),
+        buildId: Number(process.env.GITHUB_RUN_ID || process.env.BUILD_BUILDID) || null,
+        commit: gitSha.trim(),
+        builtAt: new Date().toISOString(),
+      }),
     }),
     // TODO Enable when @nteract once removed
     // ./node_modules/@nteract/markdown/node_modules/@nteract/presentational-components/lib/index.js line 63 breaks this with physical file Icon.js referred to as icon.js
