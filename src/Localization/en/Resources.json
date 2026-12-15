@@ -88,7 +88,6 @@
     "defaultLocked": "Default analysis settings cannot be changed while a full-text index exists.",
     "pathLocked": "This path has a full-text index. Its analysis settings cannot be changed.",
     "unsupported": "This policy contains settings this editor cannot safely change. They are preserved without modification.",
-    "capabilityRequired": "Stopword customization is not enabled for this connection. The existing policy is preserved.",
     "languageRequired": "Select an explicit language before configuring stopwords.",
     "presetRequired": "Select an explicit stopword list before adding words or choosing words to keep.",
     "invalidPreset": "This stopword list is not supported for the selected language and analysis package.",

@@ -259,24 +259,81 @@ describe("FullTextPoliciesComponent", () => {
     ]);
   });
 
-  it("keeps an existing customized policy read-only while the feature flag is off", () => {
+  it("keeps the default language and paths editable for a policy with stopword settings while the flag is off", () => {
     setStopwordFlag(false);
+    const withDefaults: FullTextPolicy = { ...policy, fullTextPaths: [] };
     const changed = jest.fn();
     render(
       <FullTextPoliciesComponent
-        fullTextPolicy={policy}
+        fullTextPolicy={withDefaults}
         onFullTextPathChange={changed}
         allowStopwordCustomization
         isEditing
       />,
     );
     expect(screen.queryByRole("group", { name: /stopwords/i })).toBeNull();
-    expect(screen.queryByRole("checkbox", { name: "Inherit the container's language and stopwords" })).toBeNull();
-    expect(screen.getByText(/customization is not enabled for this connection/)).toBeVisible();
-    expect(changed).toHaveBeenLastCalledWith(policy, [], true);
+    expect(screen.queryByText(/not enabled for this connection/)).toBeNull();
+
+    const defaultLanguage = screen.getByRole("combobox", { name: /^Default language/ });
+    expect(defaultLanguage).toHaveAttribute("aria-disabled", "false");
+    fireEvent.click(defaultLanguage);
+    fireEvent.click(screen.getByRole("option", { name: "French", exact: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Add full text path" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Path" }), { target: { value: "added" } });
+
+    const [updated, indexes, valid] = changed.mock.calls[changed.mock.calls.length - 1];
+    expect(updated).toEqual({
+      ...withDefaults,
+      defaultLanguage: "fr-FR",
+      defaultSpec: { ...withDefaults.defaultSpec, language: "fr-FR" },
+      fullTextPaths: [{ path: "/added" }],
+    });
+    expect(indexes).toEqual([]);
+    expect(valid).toBe(true);
   });
 
-  it("preserves a custom policy when the preview capability is unavailable", () => {
+  it("locks only indexed settings and explains the default language lock while the flag is off", () => {
+    setStopwordFlag(false);
+    render(
+      <FullTextPoliciesComponent
+        fullTextPolicy={policy}
+        onFullTextPathChange={jest.fn()}
+        allowStopwordCustomization
+        isEditing
+        fullTextIndexes={[{ path: "/text" }]}
+      />,
+    );
+    expect(screen.getByRole("combobox", { name: /^Default language/ })).toHaveAttribute("aria-disabled", "true");
+    expect(
+      screen.getByText("Default analysis settings cannot be changed while a full-text index exists."),
+    ).toBeVisible();
+    const paths = screen.getAllByRole("textbox", { name: "Path" });
+    expect(paths[0]).toBeDisabled();
+    expect(paths[1]).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Add full text path" })).toBeEnabled();
+  });
+
+  it("does not block saves on stopword settings hidden by the feature flag", () => {
+    setStopwordFlag(false);
+    const hiddenInvalid: FullTextPolicy = {
+      ...policy,
+      defaultSpec: { ...policy.defaultSpec, stopWordListKind: "extended" },
+      fullTextPaths: [{ path: "/text", language: "en-US", stopWordListKind: "extended" }],
+    };
+    const changed = jest.fn();
+    render(
+      <FullTextPoliciesComponent
+        fullTextPolicy={hiddenInvalid}
+        onFullTextPathChange={changed}
+        allowStopwordCustomization
+        isEditing
+      />,
+    );
+    expect(changed).toHaveBeenLastCalledWith(hiddenInvalid, [], true);
+    expect(screen.queryByText(/Needs attention/)).toBeNull();
+  });
+
+  it("preserves a custom policy read-only without a message when the preview capability is unavailable", () => {
     updateUserContext({ databaseAccount: { ...account, properties: { capabilities: [] } } });
     const changed = jest.fn();
     render(
@@ -288,7 +345,8 @@ describe("FullTextPoliciesComponent", () => {
       />,
     );
     expect(screen.queryByRole("group", { name: "Default stopwords" })).not.toBeInTheDocument();
-    expect(screen.getByText(/customization is not enabled for this connection/)).toBeVisible();
+    expect(screen.queryByText(/not enabled for this connection/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Add full text path" })).toBeDisabled();
     expect(changed).toHaveBeenLastCalledWith(policy, [], true);
   });
 
