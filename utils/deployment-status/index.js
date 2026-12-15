@@ -4,8 +4,8 @@ const moment = require("moment");
 const log = console.log;
 
 async function main() {
-  const prodResponse = await fetch("https://cosmos.azure.com/version.txt");
-  const mpacResponse = await fetch("https://cosmos.azure.com/mpac/version.txt");
+  const prodResponse = await fetch("https://cosmos.azure.com/version.json");
+  const mpacResponse = await fetch("https://cosmos.azure.com/mpac/version.json");
   const commitsResponse = await fetch("https://api.github.com/repos/Azure/cosmos-explorer/commits");
   const prod = await prodResponse.json();
   const mpac = await mpacResponse.json();
