@@ -1,5 +1,12 @@
 import { armRequest } from "Utils/arm/request";
-import { getContainerAccess, grantContainerWriteAccess, removeAllAccess } from "./ReverseEtlCosmosAccess";
+import {
+  getContainerAccess,
+  getRoleAssignmentPermissions,
+  grantContainerWriteAccess,
+  listContainerWriters,
+  removeAllAccess,
+  removeContainerAccess,
+} from "./ReverseEtlCosmosAccess";
 
 jest.mock("Utils/arm/request", () => ({ armRequest: jest.fn() }));
 
@@ -55,6 +62,82 @@ const mockAssignments = (value: unknown[]) =>
   });
 
 beforeEach(() => jest.mocked(armRequest).mockReset());
+
+describe("getRoleAssignmentPermissions", () => {
+  const write = "Microsoft.DocumentDB/databaseAccounts/sqlRoleAssignments/write";
+  const remove = "Microsoft.DocumentDB/databaseAccounts/sqlRoleAssignments/delete";
+  it.each([
+    { value: [{ actions: [write] }], canCreate: true, canDelete: false },
+    { value: [{ actions: ["Microsoft.DocumentDB/*"], notActions: [write] }], canCreate: false, canDelete: true },
+    { value: [{ actions: ["*"], notActions: [remove] }, { actions: [remove] }], canCreate: true, canDelete: true },
+  ])("evaluates matching actions and exclusions in each permission: %j", async ({ value, canCreate, canDelete }) => {
+    jest.mocked(armRequest).mockResolvedValue({ value });
+    await expect(getRoleAssignmentPermissions(account, signal)).resolves.toEqual({ canCreate, canDelete });
+    expect(armRequest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        path: `${account}/providers/Microsoft.Authorization/permissions`,
+        method: "GET",
+        apiVersion: "2022-04-01",
+        signal,
+      }),
+    );
+  });
+});
+
+it("lists writers across covering scopes, fetching each role definition only once", async () => {
+  const database = `${account}/dbs/ef12`;
+  mockAssignments([
+    assignment(contributor, account, principal.toUpperCase()),
+    assignment(contributor, database, "Database-Writer"),
+    assignment(contributor, `${database}/colls/orders`, "Container-Writer"),
+    assignment(contributor, `${database}/colls/other`, "Other-Writer"),
+    assignment(reader, account, "Reader"),
+    assignment("/other/sqlRoleDefinitions/custom", account, "External"),
+  ]);
+  await expect(listContainerWriters(account, "ef12", "orders", signal)).resolves.toEqual(
+    new Set([principal, "database-writer", "container-writer"]),
+  );
+  const paths = jest.mocked(armRequest).mock.calls.map(([options]) => options.path);
+  expect(paths.sort()).toEqual([`${account}/sqlRoleAssignments`, contributor, reader].sort());
+});
+
+it("removes only the principal's exact container-scoped built-in Data Contributor assignments", async () => {
+  const database = `${account}/dbs/ef12`;
+  const scope = `${database}/colls/orders`;
+  const prefix = `${account}/sqlRoleAssignments`;
+  const value = [
+    {
+      id: `${prefix}/target`,
+      ...assignment(contributor.toUpperCase(), `${account.toUpperCase()}/dbs/ef12/colls/orders/`),
+    },
+    { id: `${prefix}/account`, ...assignment(contributor, account) },
+    { id: `${prefix}/database`, ...assignment(contributor, database) },
+    { id: `${prefix}/other-container`, ...assignment(contributor, `${database}/colls/other`) },
+    { id: `${prefix}/other-role`, ...assignment(reader, scope) },
+    { id: `${prefix}/other-principal`, ...assignment(contributor, scope, "other") },
+    { id: "/other/sqlRoleAssignments/external", ...assignment(contributor, scope) },
+  ];
+  jest.mocked(armRequest).mockResolvedValueOnce({ value }).mockRejectedValueOnce(new SyntaxError("Empty body"));
+  await expect(removeContainerAccess(account, principal.toUpperCase(), "ef12", "orders", signal)).resolves.toBe(1);
+  expect(jest.mocked(armRequest).mock.calls.map(([{ method, path }]) => [method, path])).toEqual([
+    ["GET", prefix],
+    ["DELETE", `${prefix}/target`],
+  ]);
+});
+
+it("preserves assignments for container names that differ only by case", async () => {
+  const prefix = `${account}/sqlRoleAssignments`;
+  const value = [
+    { id: `${prefix}/first`, ...assignment(contributor, `${account}/dbs/db1/colls/Orders`) },
+    { id: `${prefix}/second`, ...assignment(contributor, `${account}/dbs/db1/colls/orders`) },
+  ];
+  jest.mocked(armRequest).mockResolvedValueOnce({ value }).mockResolvedValueOnce({});
+  await expect(removeContainerAccess(account, principal, "db1", "orders", signal)).resolves.toBe(1);
+  expect(jest.mocked(armRequest).mock.calls.map(([{ method, path }]) => [method, path])).toEqual([
+    ["GET", prefix],
+    ["DELETE", `${prefix}/second`],
+  ]);
+});
 
 describe("getContainerAccess", () => {
   it.each([

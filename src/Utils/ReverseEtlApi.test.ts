@@ -7,6 +7,7 @@ import {
   createCosmosConnection,
   deleteConnection,
   deleteCopyJob,
+  DefinitionPendingError,
   deprovisionWorkspaceIdentity,
   FabricApiError,
   getCopyJobDefinition,
@@ -22,6 +23,7 @@ import {
   listJobInstances,
   listLakehouseTables,
   listOneLakeTables,
+  parseCopyJobContent,
   runCopyJob,
   updateCopyJobDefinition,
 } from "./ReverseEtlApi";
@@ -188,6 +190,15 @@ describe("source and column metadata", () => {
 });
 
 describe("connections", () => {
+  it("returns the caller's role from the top level of each connection", async () => {
+    const connection = { id: itemId, connectionDetails: { type: "CosmosDB" } };
+    fetchMock.mockResolvedValue(
+      response({ value: [{ ...connection, myRole: "Owner" }, { ...connection, id: otherId, myRole: 1 }] }),
+    );
+    const connections = await listConnections("token", signal);
+    expect(connections.map(({ myRole }) => myRole)).toEqual(["Owner", undefined]);
+  });
+
   it("finds the CosmosDB connection type and its credentials", async () => {
     fetchMock.mockResolvedValue(
       response({
@@ -386,6 +397,70 @@ describe("connections", () => {
 
 describe("copy jobs", () => {
   const jobsBase = `https://api.fabric.microsoft.com/v1/workspaces/${workspaceId}`;
+
+  it("uses the supplied description instead of the API checks description", async () => {
+    fetchMock.mockResolvedValue(response({ id: itemId }, 201));
+    await createCopyJob("token", workspaceId, "Copy orders", signal, { description: "Sales orders" });
+    expect(JSON.parse(calls()[0].init.body as string).description).toBe("Sales orders");
+  });
+
+  it.each([
+    [{ type: "Lakehouse", id: itemId }, "Lakehouse"],
+    [{ type: "Warehouse", id: itemId, endpoint: "warehouse.example" }, "DataWarehouse"],
+  ] as const)("parses the stored %s definition", (source, sourceType) => {
+    const content = buildCopyJobContent({
+      workspaceId,
+      source,
+      table: { schema: "sales", name: "orders" },
+      cosmosConnectionId: otherId,
+      databaseId: "store",
+      containerId: "orders-container",
+    });
+    expect(parseCopyJobContent(JSON.stringify(content))).toEqual({
+      sourceType,
+      sourceWorkspaceId: workspaceId,
+      sourceItemId: itemId,
+      destinationType: "CosmosDb",
+      destinationConnectionId: otherId,
+      databaseId: "store",
+      activities: [{ schema: "sales", table: "orders", containerId: "orders-container" }],
+    });
+  });
+
+  it("ignores non-string fields and activities without both a table and a container", () => {
+    const activity = (table: unknown, container: unknown) => ({
+      properties: {
+        source: { datasetSettings: { table, schema: 1 } },
+        destination: { datasetSettings: { container } },
+      },
+    });
+    expect(
+      parseCopyJobContent(
+        JSON.stringify({
+          properties: { source: { connectionSettings: { type: false } } },
+          activities: [activity("first", "a"), activity(2, "b"), activity("missing", null), activity("last", "c")],
+        }),
+      ),
+    ).toEqual({
+      activities: [
+        { table: "first", containerId: "a" },
+        { table: "last", containerId: "c" },
+      ],
+    });
+  });
+
+  it("rejects malformed JSON and JSON values that aren't objects", () => {
+    for (const json of ["{", "null", "[]", "3"]) {
+      expect(parseCopyJobContent(json)).toBeUndefined();
+    }
+  });
+
+  it("distinguishes a pending definition from a failed request", async () => {
+    fetchMock.mockResolvedValue(response(undefined, 202));
+    await expect(getCopyJobDefinition("token", workspaceId, itemId, signal)).rejects.toBeInstanceOf(
+      DefinitionPendingError,
+    );
+  });
 
   it("returns the id of a copy job created synchronously", async () => {
     fetchMock.mockResolvedValue(response({ id: itemId, displayName: "Reverse ETL test" }, 201));

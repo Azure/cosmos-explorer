@@ -341,6 +341,26 @@ describe("listFabricWorkspaces", () => {
     await expect(listFabricWorkspaces("token", signal)).resolves.toEqual([]);
   });
 
+  it("applies the roles filter to every page and keeps only string workspace types", async () => {
+    const fetchMock = jest
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(response({ value: [{ ...workspace, type: "Personal" }], continuationToken: "page2" }))
+      .mockResolvedValueOnce(response({ value: [{ id: "workspace-2", displayName: "Other", type: 42 }] }));
+    await expect(listFabricWorkspaces("token", signal, ["Admin", "Contributor"])).resolves.toEqual([
+      { ...workspace, type: "Personal" },
+      { id: "workspace-2", displayName: "Other" },
+    ]);
+    const base = "https://api.fabric.microsoft.com/v1/workspaces";
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      `${base}?roles=Admin%2CContributor`,
+      `${base}?roles=Admin%2CContributor&continuationToken=page2`,
+    ]);
+
+    fetchMock.mockResolvedValueOnce(response({ value: [] }));
+    await listFabricWorkspaces("token", signal, []);
+    expect(fetchMock.mock.calls[2][0]).toBe(base);
+  });
+
   it.each([
     null,
     {},

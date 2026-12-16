@@ -84,6 +84,32 @@ const listAssignments = async (account: string, signal: AbortSignal): Promise<Sq
 const isPrincipal = (assignment: SqlRoleAssignment, principalId: string): boolean =>
   assignment.properties?.principalId?.toLowerCase() === principalId.toLowerCase();
 
+export const getRoleAssignmentPermissions = async (
+  accountId: string,
+  signal: AbortSignal,
+): Promise<{ canCreate: boolean; canDelete: boolean }> => {
+  const { value } = await armRequest<{ value: { actions?: string[]; notActions?: string[] }[] }>({
+    host: configContext.ARM_ENDPOINT,
+    path: `${accountPath(accountId)}/providers/Microsoft.Authorization/permissions`,
+    method: "GET",
+    apiVersion: "2022-04-01",
+    signal,
+  });
+  const allowed = (action: string): boolean =>
+    value.some(
+      ({ actions, notActions }) =>
+        actions?.some((pattern) => actionMatches(pattern, action)) &&
+        !notActions?.some((pattern) => actionMatches(pattern, action)),
+    );
+  return {
+    canCreate: allowed("Microsoft.DocumentDB/databaseAccounts/sqlRoleAssignments/write"),
+    canDelete: allowed("Microsoft.DocumentDB/databaseAccounts/sqlRoleAssignments/delete"),
+  };
+};
+
+const getRoleDefinition = (path: string, signal: AbortSignal): Promise<SqlRoleDefinition> =>
+  armRequest<SqlRoleDefinition>({ host: configContext.ARM_ENDPOINT, path, method: "GET", apiVersion, signal });
+
 export const getContainerAccess = async (
   accountId: string,
   principalId: string,
@@ -105,35 +131,58 @@ export const getContainerAccess = async (
   const definitionIds = Array.from(
     new Set(assignments.map((assignment) => assignment.properties?.roleDefinitionId as string)),
   );
-  const definitions = await Promise.all(
-    definitionIds.map((id) =>
-      armRequest<SqlRoleDefinition>({ host: configContext.ARM_ENDPOINT, path: id, method: "GET", apiVersion, signal }),
-    ),
-  );
+  const definitions = await Promise.all(definitionIds.map((id) => getRoleDefinition(id, signal)));
   return {
     canWrite: definitions.some(allowsWrite),
     roles: definitions.map((definition, index) => definition.properties?.roleName ?? definitionIds[index]),
   };
 };
 
-// Deletes every Cosmos DB role assignment the principal has on this account, at any scope, and returns their scopes.
-// Run it before deleting a workspace identity so no orphaned assignments are left behind.
-export const removeAllAccess = async (
+export const listContainerWriters = async (
   accountId: string,
+  databaseId: string,
+  containerId: string,
+  signal: AbortSignal,
+): Promise<Set<string>> => {
+  const account = accountPath(accountId);
+  const definitionPrefix = `${normalize(account)}/sqlroledefinitions/`;
+  const writeByDefinition = new Map<string, boolean>();
+  const writers = new Set<string>();
+  for (const { properties } of await listAssignments(account, signal)) {
+    const { principalId, roleDefinitionId, scope } = properties ?? {};
+    if (!principalId || !roleDefinitionId || !scope || !coversContainer(scope, account, databaseId, containerId)) {
+      continue;
+    }
+    const key = normalize(roleDefinitionId);
+    if (!key.startsWith(definitionPrefix)) {
+      continue;
+    }
+    if (!writeByDefinition.has(key)) {
+      writeByDefinition.set(key, allowsWrite(await getRoleDefinition(roleDefinitionId, signal)));
+    }
+    if (writeByDefinition.get(key)) {
+      writers.add(principalId.toLowerCase());
+    }
+  }
+  return writers;
+};
+
+const listDeletableAssignments = async (
+  account: string,
   principalId: string,
   signal: AbortSignal,
-  verifyMs = 3000,
-  verifyAttempts = 10,
-): Promise<string[]> => {
-  const account = accountPath(accountId);
+): Promise<SqlRoleAssignment[]> => {
   const assignmentPrefix = `${normalize(account)}/sqlroleassignments/`;
-  const assignments = (await listAssignments(account, signal)).filter(
+  return (await listAssignments(account, signal)).filter(
     (assignment) =>
       isPrincipal(assignment, principalId) &&
       // The ID becomes a request path, so it must stay under this account (never an absolute URL).
       !!assignment.id &&
       normalize(assignment.id).startsWith(assignmentPrefix),
   );
+};
+
+const deleteAssignments = async (assignments: SqlRoleAssignment[], signal: AbortSignal): Promise<void> => {
   for (const assignment of assignments) {
     try {
       await armRequest({
@@ -150,6 +199,42 @@ export const removeAllAccess = async (
       }
     }
   }
+};
+
+export const removeContainerAccess = async (
+  accountId: string,
+  principalId: string,
+  databaseId: string,
+  containerId: string,
+  signal: AbortSignal,
+): Promise<number> => {
+  const account = accountPath(accountId);
+  const role = normalize(`${account}/sqlRoleDefinitions/${builtInDataContributor}`);
+  const containerScope = `/dbs/${databaseId}/colls/${containerId}`;
+  const assignments = (await listDeletableAssignments(account, principalId, signal)).filter(({ properties }) => {
+    const scope = (properties?.scope ?? "").trim().replace(/\/+$/, "");
+    return (
+      normalize(properties?.roleDefinitionId ?? "") === role &&
+      scope.slice(0, account.length).toLowerCase() === account.toLowerCase() &&
+      scope.slice(account.length) === containerScope
+    );
+  });
+  await deleteAssignments(assignments, signal);
+  return assignments.length;
+};
+
+// Deletes every Cosmos DB role assignment the principal has on this account, at any scope, and returns their scopes.
+// Run it before deleting a workspace identity so no orphaned assignments are left behind.
+export const removeAllAccess = async (
+  accountId: string,
+  principalId: string,
+  signal: AbortSignal,
+  verifyMs = 3000,
+  verifyAttempts = 10,
+): Promise<string[]> => {
+  const account = accountPath(accountId);
+  const assignments = await listDeletableAssignments(account, principalId, signal);
+  await deleteAssignments(assignments, signal);
   // Deletion can finish asynchronously, so confirm it before reporting success.
   for (let attempt = 0; attempt < verifyAttempts; attempt++) {
     const remaining = (await listAssignments(account, signal)).filter((assignment) =>

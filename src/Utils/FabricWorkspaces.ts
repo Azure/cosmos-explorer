@@ -103,9 +103,12 @@ export const setFabricEnvironment = (environment: FabricEnvironment): void => {
 
 export const getFabricEndpoints = (): { api: string; oneLake: string } => fabricEndpoints[getFabricEnvironment()];
 
+export type WorkspaceRole = "Admin" | "Member" | "Contributor" | "Viewer";
+
 export interface FabricWorkspace {
   id: string;
   displayName: string;
+  type?: string;
 }
 
 export class FabricAuthenticationRequiredError extends Error {
@@ -195,16 +198,23 @@ export const acquireFabricToken = (interactive = false): Promise<string> => acqu
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
-const isWorkspace = (value: unknown): value is FabricWorkspace =>
+const isWorkspace = (value: unknown): value is Pick<FabricWorkspace, "id" | "displayName"> & { type?: unknown } =>
   isRecord(value) && typeof value.id === "string" && value.id.length > 0 && typeof value.displayName === "string";
 
-export const listFabricWorkspaces = async (token: string, signal: AbortSignal): Promise<FabricWorkspace[]> => {
+export const listFabricWorkspaces = async (
+  token: string,
+  signal: AbortSignal,
+  roles?: WorkspaceRole[],
+): Promise<FabricWorkspace[]> => {
   const workspaces = new Map<string, FabricWorkspace>();
   const seenTokens = new Set<string>();
   let continuationToken: string | undefined;
 
   do {
     const url = new URL(`${getFabricEndpoints().api}/workspaces`);
+    if (roles?.length) {
+      url.searchParams.set("roles", roles.join(","));
+    }
     if (continuationToken) {
       url.searchParams.set("continuationToken", continuationToken);
     }
@@ -242,7 +252,10 @@ export const listFabricWorkspaces = async (token: string, signal: AbortSignal): 
       throw new Error(t("reverseEtl.invalidResponse"));
     }
     for (const workspace of body.value) {
-      workspaces.set(workspace.id, workspace);
+      workspaces.set(workspace.id, {
+        ...workspace,
+        type: typeof workspace.type === "string" ? workspace.type : undefined,
+      });
     }
     continuationToken = typeof body.continuationToken === "string" ? body.continuationToken : undefined;
     if (continuationToken) {

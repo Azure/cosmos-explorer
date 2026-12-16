@@ -17,6 +17,10 @@ export class FabricApiError extends Error {
   }
 }
 
+export class DefinitionPendingError extends Error {
+  name = "DefinitionPendingError";
+}
+
 export interface FabricItem {
   id: string;
   displayName: string;
@@ -325,6 +329,7 @@ export interface FabricConnection {
   type: string;
   path?: string;
   credentialType?: string;
+  myRole?: string;
 }
 
 export const listConnections = async (token: string, signal: AbortSignal): Promise<FabricConnection[]> =>
@@ -341,6 +346,7 @@ export const listConnections = async (token: string, signal: AbortSignal): Promi
             type,
             path: stringField(details, "path"),
             credentialType: stringField(credentials, "credentialType"),
+            myRole: stringField(connection, "myRole"),
           },
         ]
       : [];
@@ -470,13 +476,17 @@ export const createCopyJob = async (
   workspaceId: string,
   displayName: string,
   signal: AbortSignal,
-  { content, pollMs = 3000 }: { content?: Record<string, unknown>; pollMs?: number } = {},
+  {
+    content,
+    pollMs = 3000,
+    description,
+  }: { content?: Record<string, unknown>; pollMs?: number; description?: string } = {},
 ): Promise<string | undefined> => {
   const { body } = await request(getFabricEndpoints().api, token, `/workspaces/${guid(workspaceId)}/copyJobs`, signal, {
     method: "POST",
     body: {
       displayName,
-      description: "Created by the Data Explorer Reverse ETL API checks.",
+      description: description ?? "Created by the Data Explorer Reverse ETL API checks.",
       ...(content ? { definition: definitionPayload(content) } : {}),
     },
   });
@@ -573,6 +583,58 @@ const pick = (value: unknown, ...keys: (string | number)[]): unknown =>
     value,
   );
 
+export interface CopyJobActivitySummary {
+  schema?: string;
+  table: string;
+  containerId: string;
+}
+
+export interface CopyJobContentSummary {
+  sourceType?: string;
+  sourceWorkspaceId?: string;
+  sourceItemId?: string;
+  destinationType?: string;
+  destinationConnectionId?: string;
+  databaseId?: string;
+  activities: CopyJobActivitySummary[];
+}
+
+export const parseCopyJobContent = (json: string): CopyJobContentSummary | undefined => {
+  let content: unknown;
+  try {
+    content = JSON.parse(json);
+  } catch {
+    return undefined;
+  }
+  if (!isRecord(content) || Array.isArray(content)) {
+    return undefined;
+  }
+  const pickString = (value: unknown, ...keys: string[]): string | undefined => {
+    const field = pick(value, ...keys);
+    return typeof field === "string" ? field : undefined;
+  };
+  const source = pick(content, "properties", "source", "connectionSettings");
+  const destination = pick(content, "properties", "destination", "connectionSettings");
+  const activities: CopyJobActivitySummary[] = [];
+  for (const activity of Array.isArray(content.activities) ? content.activities : []) {
+    const sourceDataset = pick(activity, "properties", "source", "datasetSettings");
+    const table = pickString(sourceDataset, "table");
+    const containerId = pickString(activity, "properties", "destination", "datasetSettings", "container");
+    if (table !== undefined && containerId !== undefined) {
+      activities.push({ schema: pickString(sourceDataset, "schema"), table, containerId });
+    }
+  }
+  return {
+    sourceType: pickString(source, "type"),
+    sourceWorkspaceId: pickString(source, "typeProperties", "workspaceId"),
+    sourceItemId: pickString(source, "typeProperties", "artifactId"),
+    destinationType: pickString(destination, "type"),
+    destinationConnectionId: pickString(destination, "externalReferences", "connection"),
+    databaseId: pickString(destination, "typeProperties", "database"),
+    activities,
+  };
+};
+
 // Summarizes a stored copyjob-content.json as "table → database / container", or undefined when it has no copy.
 export const describeCopyJobContent = (json: string): string | undefined => {
   let content: unknown;
@@ -621,7 +683,7 @@ export const getCopyJobDefinition = async (
   );
   // A 202 needs the Location header to finish, which Fabric doesn't expose to browsers.
   if (status === 202) {
-    throw new Error(t("reverseEtl.checks.definitionPending"));
+    throw new DefinitionPendingError(t("reverseEtl.checks.definitionPending"));
   }
   const parts = isRecord(body) && isRecord(body.definition) ? body.definition.parts : undefined;
   if (!Array.isArray(parts)) {
