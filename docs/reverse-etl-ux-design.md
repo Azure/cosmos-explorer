@@ -347,3 +347,206 @@ aren't localized, and its tests are only quick smoke tests.
 - Does Fabric require connection names to be unique (3.5)? Check with the API checks pane.
 - Scan cost with many workspaces and copy jobs (3.1): measure on a large tenant.
 - Which identity reads the source for runs no user starts (scheduling phase).
+
+## 10. Work items (implementation, `/lead` run started 2026-12-16 12:40 UTC)
+
+Approved by the operator on 2026-12-16 ("approve and use reverse etl ux design"), with the recommended options for
+D1 to D3. Done notes are recorded under each item.
+
+Run decisions:
+
+- **D1 (operator):** in dev builds, the tab shows a **Set test tokens** link that opens the API checks pane, because
+  token acquisition fails with AADSTS65002 until preauthorization lands.
+- **D2 (operator):** context menu: a new **Copy data from Fabric OneLake** entry opens the tab; the current
+  **Reverse ETL** entry is renamed **Reverse ETL API checks**. Both stay behind the `enableReverseEtl` flag.
+- **D3 (operator):** drafts are stored with `AppStatePersistenceUtility`, under a new component name, keyed by
+  account, database and container.
+- **D4 (pending operator test):** does Fabric reject a second connection with the same name, and with which error
+  code? Until answered, the connection-name suffix part of WI-5 is parked.
+- **D5 (pending operator decision):** description written on copy jobs Data Explorer creates (visible in Fabric).
+
+Order: WI-1, then WI-2 to WI-5 in parallel (new files, no UI strings), then WI-6 to WI-9 in sequence (they share
+`Resources.json`). New files are added to `tsconfig.strict.json` by the leader at commit time.
+
+### WI-1 API additions (astra)
+
+Files: `src/Utils/FabricWorkspaces.ts`, `src/Utils/ReverseEtlApi.ts`, `src/Utils/ReverseEtlCosmosAccess.ts` and
+their tests.
+
+```ts
+// FabricWorkspaces.ts
+export type WorkspaceRole = "Admin" | "Member" | "Contributor" | "Viewer";
+export interface FabricWorkspace {
+  id: string;
+  displayName: string;
+  type?: string; // "Personal" for My workspace
+}
+// Adds ?roles=a,b when roles is given; default unchanged.
+export const listFabricWorkspaces = (token: string, signal: AbortSignal, roles?: WorkspaceRole[]) =>
+  Promise<FabricWorkspace[]>;
+
+// ReverseEtlApi.ts
+export interface FabricConnection {
+  id;
+  displayName;
+  type;
+  path?;
+  credentialType?;
+  myRole?: string;
+} // adds myRole
+export class DefinitionPendingError extends Error {} // thrown by getCopyJobDefinition on 202, same message as today
+export interface CopyJobActivitySummary {
+  schema?: string;
+  table: string;
+  containerId: string;
+}
+export interface CopyJobContentSummary {
+  sourceType?: string; // properties.source.connectionSettings.type, e.g. "Lakehouse" | "DataWarehouse"
+  sourceWorkspaceId?: string;
+  sourceItemId?: string; // typeProperties.artifactId
+  destinationType?: string; // properties.destination.connectionSettings.type, e.g. "CosmosDb"
+  destinationConnectionId?: string; // externalReferences.connection
+  databaseId?: string;
+  activities: CopyJobActivitySummary[]; // only activities with a table and a container
+}
+export const parseCopyJobContent = (json: string) => CopyJobContentSummary | undefined; // undefined if not JSON
+// createCopyJob options gain description?: string (default unchanged).
+
+// ReverseEtlCosmosAccess.ts
+// GET {account}/providers/Microsoft.Authorization/permissions?api-version=2022-04-01; wildcard-aware.
+export const getRoleAssignmentPermissions = (accountId: string, signal: AbortSignal) =>
+  Promise<{ canCreate: boolean; canDelete: boolean }>; // sqlRoleAssignments/write, sqlRoleAssignments/delete
+// Principal IDs whose role assignments give write access (requiredDataActions) covering the container.
+export const listContainerWriters = (accountId, databaseId, containerId, signal) => Promise<Set<string>>; // lower-case IDs
+// Deletes only Built-in Data Contributor assignments scoped exactly to the container; returns how many.
+export const removeContainerAccess = (accountId, principalId, databaseId, containerId, signal) => Promise<number>;
+```
+
+### WI-2 Copy job scan (astra)
+
+File: `src/Explorer/ReverseEtl/copyJobScan.ts` (+ test). No UI strings.
+
+```ts
+export interface ContainerTarget {
+  accountId: string;
+  documentEndpoint: string;
+  databaseId: string;
+  containerId: string;
+}
+export interface CopyJobRow {
+  workspace: FabricWorkspace;
+  job: FabricItem;
+  summary: CopyJobContentSummary;
+  activity: CopyJobActivitySummary; // the first activity writing to this container
+  connection?: FabricConnection; // undefined when not visible to the user
+}
+export type CopyJobScanEvent =
+  | { kind: "match"; row: CopyJobRow }
+  | { kind: "unconfirmed"; row: CopyJobRow } // connection not visible; database and container match
+  | { kind: "unreadable"; workspace: FabricWorkspace; job: FabricItem } // definition 202 or a Fabric error
+  | { kind: "workspaceFailed"; workspace: FabricWorkspace; error: unknown }
+  | { kind: "progress"; scanned: number; total: number }; // workspaces
+export const scanCopyJobs = (
+  token: string,
+  target: ContainerTarget,
+  onEvent: (event: CopyJobScanEvent) => void,
+  signal: AbortSignal,
+  concurrency?: number, // default 4
+) => Promise<void>; // rejects on FabricAuthenticationRequiredError or abort; List Connections called once
+export const findDuplicate = (
+  rows: CopyJobRow[],
+  source: { workspaceId: string; itemId: string; schema?: string; table: string },
+) => CopyJobRow | undefined; // matched rows only
+```
+
+### WI-3 Workspace eligibility (astra)
+
+File: `src/Explorer/ReverseEtl/workspaceEligibility.ts` (+ test). No UI strings.
+
+```ts
+export type IneligibleReason = "personal" | "viewer" | "noIdentityNotAdmin" | "cannotGrantAccess";
+export type WorkspaceAccess = "admin" | "contributor" | "viewer"; // contributor = Member or Contributor
+export interface WorkspaceEligibility {
+  workspace: FabricWorkspace;
+  access: WorkspaceAccess;
+  identity?: WorkspaceIdentity;
+  identityCanWrite: boolean;
+  reason?: IneligibleReason; // undefined = eligible
+}
+// Pure, checks in this order: personal, viewer, no identity and not admin, identity can't write and can't grant.
+export const evaluateWorkspace = (input: {
+  workspace: FabricWorkspace;
+  access: WorkspaceAccess;
+  identity?: WorkspaceIdentity;
+  identityCanWrite: boolean;
+  canCreateRoleAssignments: boolean;
+}) => IneligibleReason | undefined;
+export const loadEligibility = (
+  token: string,
+  target: ContainerTarget,
+  onResult: (result: WorkspaceEligibility) => void,
+  signal: AbortSignal,
+  concurrency?: number,
+) => Promise<void>; // three List Workspaces calls (all; Admin; Admin,Member,Contributor), Get Workspace per
+// workspace that isn't personal or viewer, listContainerWriters and getRoleAssignmentPermissions once each.
+```
+
+### WI-4 Draft store (terra)
+
+Files: `src/Explorer/ReverseEtl/copyJobDraft.ts` (+ test), new `AppStateComponentNames.ReverseEtlCopyJobDraft`.
+
+```ts
+export interface CopyJobDraftV1 {
+  version: 1;
+  destination: { accountId: string; databaseId: string; containerId: string };
+  source?: {
+    workspaceId: string; workspaceName: string; itemId: string; itemName: string;
+    itemType: "Lakehouse" | "Warehouse"; schema: string; table: string;
+  };
+  job?: { displayName: string; runAfterCreation: boolean };
+  copyJobId?: string;
+  step: "source" | "job" | "review" | "progress";
+  updatedAt: string; // ISO
+}
+export type CopyJobDraftInput = Omit<CopyJobDraftV1, "version" | "updatedAt">;
+export const loadDraft = (destination: CopyJobDraftV1["destination"]) => CopyJobDraftV1 | undefined;
+// undefined when missing, another version, or older than 7 days (then deleted)
+export const saveDraft = (draft: CopyJobDraftInput) => void; // sets version and updatedAt
+export const discardDraft = (destination: CopyJobDraftV1["destination"]) => void;
+```
+
+### WI-5 Create flow logic (astra)
+
+File: `src/Explorer/ReverseEtl/createCopyJobFlow.ts` (+ test). No UI strings.
+
+```ts
+export type CreateOperationId = "identity" | "access" | "connection" | "copyJob" | "run";
+export type OperationState = "pending" | "running" | "done" | "alreadyDone" | "skipped" | "failed";
+export interface OperationStatus {
+  id: CreateOperationId;
+  state: OperationState;
+  error?: unknown;
+}
+export interface CreateCopyJobInput {
+  target: ContainerTarget;
+  accountName: string;
+  workspace: FabricWorkspace;
+  sourceItem: { id: string; type: "Lakehouse" | "Warehouse" };
+  table: OneLakeTable;
+  displayName: string;
+  runAfterCreation: boolean;
+  copyJobId?: string; // from the draft
+}
+export const connectionName = (accountName: string, workspaceName: string) => string; // "Cosmos DB {a} · {w}", ≤ 200
+export const runCreateCopyJob = (
+  token: () => Promise<string>,
+  input: CreateCopyJobInput,
+  onStatus: (status: OperationStatus) => void,
+  onCopyJobId: (id: string) => void,
+  signal: AbortSignal,
+) => Promise<{ copyJobId: string; runStarted: boolean }>; // stops and rethrows at the first failure
+```
+
+### WI-6 Management tab, WI-7 Create pane, WI-8 Resume, WI-9 Delete
+
+As in sections 3 to 5; interfaces are given in their prompts. Strings in `Resources.json`.
