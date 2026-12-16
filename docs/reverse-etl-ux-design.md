@@ -617,3 +617,15 @@ As in sections 3 to 5; interfaces are given in their prompts. Strings in `Resour
 > `ReverseEtlCopyJobsTab.tsx` isn't in `tsconfig.strict.json` (imports `TabsBase`). Advisor review
 > (claude-opus-5.5): approved, 85%; noted risks: every row reads its full run history at once, Fabric may lag
 > after Run now/Cancel (no polling by design), no tests for Run/Cancel errors. Tests: 5 in `CopyJobsTab.test.tsx`.
+
+> **WI-7 done (2026-12-16), commit `1dd05999` (format: `e7212f9c`):** `CreateCopyJobPanel` with Source, Job,
+> Review and Create steps as specified; New copy job enabled in the tab; View job highlights the row until
+> Refresh; D5 description; D10 rescan of the selected workspace (`scanCopyJobs` optional `workspaceId`); shared
+> `findReusableConnection` (behaviour unchanged). Decisions (leader, 90%): `loadEligibility` gained an optional
+> `onWorkspaces` callback so pending workspaces are listed with a spinner, as the design shows; `CopyJobsTab.tsx`
+> and `CreateCopyJobPanel.tsx` are not in `tsconfig.strict.json`, because the draft store imports
+> `AppStatePersistenceUtility` (not strict-clean), and changing that would reopen D3. "Done" from the proposal uses
+> the existing "Close", and "Back" the existing "Previous". Advisor review (claude-opus-5.5): approved, 85%; noted
+> risks: the name check is case-sensitive (a case-only clash surfaces at Create as the name-conflict error), Retry
+> skips the D10 rescan, Review's identity lines come from the eligibility loaded when the pane opened. Tests: 6 in
+> `CreateCopyJobPanel.test.tsx`, 1 each in `copyJobScan.test.ts` and `workspaceEligibility.test.ts`.
