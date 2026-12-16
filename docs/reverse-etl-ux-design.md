@@ -375,6 +375,23 @@ Run decisions:
   couldn't be checked." with Retry; `reverseEtl.title` becomes "Reverse ETL API checks".
 - **D8 (operator, 2026-12-16):** Fabric links: copy job `https://app.fabric.microsoft.com/groups/{workspaceId}/copyjobs/{itemId}`,
   Manage connections `https://app.fabric.microsoft.com/groups/me/gateways`; MSIT host `https://msit.powerbi.com`.
+- **D9 (operator, 2026-12-16, "yes"):** WI-7 to WI-9 strings approved as proposed in chat: pane title "New copy job";
+  steps "Source", "Job", "Review", "Create"; the four disabled reasons from section 4.1 plus "This workspace couldn't
+  be checked: {{message}}"; duplicate "A copy job already copies this table into this container: {{name}}.";
+  "Copy job name", "Run after creation", "A copy job named {{name}} already exists in this workspace."; Review
+  headings "Source", "Destination", "Changes", "Job", "{{database}} / {{container}}", the change lines "Create a
+  workspace identity for {{workspace}}", "Grant Cosmos DB Built-in Data Contributor on this container to the
+  workspace identity", "Create connection {{name}}" and "No changes needed", "Runs after creation" / "Doesn't run
+  after creation", "Create" / "Create and run"; progress rows from section 4.4 with "Already in place" and "Not
+  requested"; "View job"; "Another copy job named {{name}} already exists in this workspace."; resume banner
+  "Copy job setup wasn't finished: {{item}} / {{table}}, stopped at {{step}}.", prompt "Resume the unfinished
+  setup, or start over?" with "Resume" / "Start over", and "The table {{table}} no longer exists in {{item}}.",
+  "{{item}} is no longer available.", "The workspace {{workspace}} is no longer available.", "This workspace can no
+  longer be used: {{reason}}"; delete dialog "Delete copy job", "Delete the copy job {{name}} from Fabric? This
+  can't be undone.", the two options from section 3.4 and "Data Explorer only checks copy jobs. Pipelines,
+  dataflows or shortcuts may also use this connection or access."
+- **D10 (operator, 2026-12-16, "yes"):** the duplicate check just before Create rescans only the selected
+  workspace's copy jobs (a full rescan is too slow for a click).
 
 Order: WI-1, then WI-2 to WI-5 in parallel (new files, no UI strings), then WI-6 to WI-9 in sequence (they share
 `Resources.json`). New files are added to `tsconfig.strict.json` by the leader at commit time.
