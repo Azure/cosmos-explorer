@@ -606,3 +606,14 @@ export const runCreateCopyJob = (
 ### WI-6 Management tab, WI-7 Create pane, WI-8 Resume, WI-9 Delete
 
 As in sections 3 to 5; interfaces are given in their prompts. Strings in `Resources.json`.
+
+> **Done (2026-12-16), commit `984e33b3`:** container menu entry "Copy data from Fabric OneLake" (inside the
+> existing `enableReverseEtl` block, D6) opens or re-activates a per-container "OneLake copy jobs" tab
+> (`CollectionTabKind.ReverseEtlCopyJobs`, not restored after reload); progressive table, unconfirmed group, the two
+> notes with Retry, Refresh, Run now / Cancel run re-reading one row, Open in Fabric, Manage connections, Set test
+> tokens in dev builds (D1); `reverseEtl.title` renamed (D2); `getFabricEndpoints().portal` (D8). E2E spec labels
+> updated to the approved text and the no-flag test also checks the new entry (not run). Also added
+> "{{status}} · {{start}}" for a run without an end time, derived from the approved last-run string (leader, 90%).
+> `ReverseEtlCopyJobsTab.tsx` isn't in `tsconfig.strict.json` (imports `TabsBase`). Advisor review
+> (claude-opus-5.5): approved, 85%; noted risks: every row reads its full run history at once, Fabric may lag
+> after Run now/Cancel (no polling by design), no tests for Run/Cancel errors. Tests: 5 in `CopyJobsTab.test.tsx`.
