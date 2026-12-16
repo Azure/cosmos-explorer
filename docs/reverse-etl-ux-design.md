@@ -361,9 +361,11 @@ Run decisions:
   **Reverse ETL** entry is renamed **Reverse ETL API checks**. Both stay behind the `enableReverseEtl` flag.
 - **D3 (operator):** drafts are stored with `AppStatePersistenceUtility`, under a new component name, keyed by
   account, database and container.
-- **D4 (pending operator test):** does Fabric reject a second connection with the same name, and with which error
-  code? Until answered, the connection-name suffix part of WI-5 is parked.
-- **D5 (pending operator decision):** description written on copy jobs Data Explorer creates (visible in Fabric).
+- **D4 (operator, 2026-12-16):** no connection-name suffix logic ("no, since we can later have multiple mappings").
+  The parked part of WI-5 is dropped: a visible connection with the expected name is reused; otherwise one is
+  created, and a Fabric rejection fails the connection operation.
+- **D5 (operator, 2026-12-16):** copy jobs Data Explorer creates get the description "Created by Azure Cosmos DB Data
+  Explorer." (wired in WI-7).
 - **D6 (operator, 2026-12-16):** the whole feature stays behind the `enableReverseEtl` feature flag, like the API
   checks pane: no entry point, tab or pane is reachable without it.
 - **D7 (operator, 2026-12-16):** WI-6 strings approved: tab title "OneLake copy jobs"; "Checking workspaces:
