@@ -389,8 +389,22 @@ describe("copy jobs", () => {
 
   it("returns the id of a copy job created synchronously", async () => {
     fetchMock.mockResolvedValue(response({ id: itemId, displayName: "Reverse ETL test" }, 201));
-    await expect(createCopyJob("token", workspaceId, "Reverse ETL test", signal, 0)).resolves.toBe(itemId);
+    await expect(createCopyJob("token", workspaceId, "Reverse ETL test", signal, { pollMs: 0 })).resolves.toBe(itemId);
     expect(calls()[0].url).toBe(`${jobsBase}/copyJobs`);
+    expect(JSON.parse(calls()[0].init.body as string)).not.toHaveProperty("definition");
+  });
+
+  it("sends the definition with the create request when given content", async () => {
+    fetchMock.mockResolvedValue(response({ id: itemId, displayName: "Reverse ETL test" }, 201));
+    const content = { properties: { jobMode: "Batch" }, activities: [{ name: "Café" }] };
+    await expect(createCopyJob("token", workspaceId, "Reverse ETL test", signal, { content, pollMs: 0 })).resolves.toBe(
+      itemId,
+    );
+    const body = JSON.parse(calls()[0].init.body as string);
+    expect(body.displayName).toBe("Reverse ETL test");
+    const [part] = body.definition.parts;
+    expect(part).toEqual(expect.objectContaining({ path: "copyjob-content.json", payloadType: "InlineBase64" }));
+    expect(JSON.parse(Buffer.from(part.payload, "base64").toString("utf8"))).toEqual(content);
   });
 
   it("finds a copy job created by a long-running operation by its name", async () => {
@@ -405,12 +419,14 @@ describe("copy jobs", () => {
           ],
         }),
       );
-    await expect(createCopyJob("token", workspaceId, "Reverse ETL test", signal, 0)).resolves.toBe(itemId);
+    await expect(createCopyJob("token", workspaceId, "Reverse ETL test", signal, { pollMs: 0 })).resolves.toBe(itemId);
   });
 
   it("gives up when the created copy job never appears", async () => {
     fetchMock.mockResolvedValueOnce(response(undefined, 202)).mockResolvedValue(response({ value: [] }));
-    await expect(createCopyJob("token", workspaceId, "Reverse ETL test", signal, 0)).resolves.toBeUndefined();
+    await expect(
+      createCopyJob("token", workspaceId, "Reverse ETL test", signal, { pollMs: 0 }),
+    ).resolves.toBeUndefined();
     expect(fetchMock).toHaveBeenCalledTimes(11);
   });
 

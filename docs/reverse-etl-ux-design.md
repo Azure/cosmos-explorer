@@ -1,0 +1,351 @@
+# Reverse ETL: Copy data from Fabric OneLake, UX design
+
+Status: draft, 2026-12-16. Owner: Data Explorer team.
+
+Scope: the Data Explorer UI that creates and manages Fabric Copy Jobs copying a OneLake table into the selected
+Azure Cosmos DB container. APIs, permissions and the credential decision are in
+[reverse-etl-fabric-fpa-plan.md](./reverse-etl-fabric-fpa-plan.md). This document starts from the team's Loop
+"Design doc" (UI, Workflow, Persistency, Other) and records the review changes and the decisions made since.
+
+## 1. Summary
+
+- **Entry point:** container context menu, "Copy data from Fabric OneLake".
+- **Management tab:** lists every copy job that writes to this container, whoever created it. Fabric is the system
+  of record.
+- **Create pane:** a right-side pane with one step at a time, with Back, Next and Cancel. Not one long form, not a
+  full-page wizard.
+- **Eligibility first:** workspaces where the copy can't be set up are shown disabled, with the reason, before the
+  user picks anything.
+- **Recovery:** creation is a reconcile, not a replay. Every operation checks the current state before acting, so
+  resuming repeats nothing that already succeeded. See section 5.
+- **No polling:** status is read when the tab opens and on Refresh.
+- **Scheduling:** in the spec, but in a later phase. v1 adds extension points only. See section 6.
+- **API checks pane:** the internal prototype pane stays, for testing Fabric APIs. See section 7.
+
+## 2. Review of the Loop design
+
+| Loop design                                                                     | Change                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Right pane, workflow performed vertically                                       | Keep the pane, but show one step at a time. The flow has dependent pickers, privileged writes and long-running operations; a single scrolling form shows controls before their prerequisites exist and makes failures hard to locate.                                                                                                                                                                                |
+| Input the 2 test tokens as the first step                                       | Not a step. Test tokens stay in the internal API checks pane (section 7). The production flow acquires tokens silently and only prompts when interactive sign-in is required.                                                                                                                                                                                                                                        |
+| If a connection exists, check whether it can write to the container             | A connection holds no permission of its own: with workspace identity, Fabric authenticates as the identity of the workspace that runs the job. Always check the selected workspace's identity on the container, whether or not a connection exists.                                                                                                                                                                  |
+| Reuse any connection to the account                                             | Reuse only a connection created for the same account **and** workspace. Fabric warns that workspace identity connections reused in other workspaces "might not work" ([considerations and limitations](https://learn.microsoft.com/fabric/security/workspace-identity-authenticate#considerations-and-limitations)). Today [isConnectionForAccount](../src/Utils/ReverseEtlApi.ts) matches on the account host only. |
+| Ask the user to choose User OAuth2 or Workspace Identity; OAuth2 stops the flow | No choice in v1. Workspace identity is the only credential that works for Cosmos DB connections today (`OAuthNotSupportedForConnection`). Add the choice when OAuth2 ships.                                                                                                                                                                                                                                          |
+| Confirm before each of: create identity, grant RBAC, create connection          | One confirmation: Review lists every change; Create confirms them all.                                                                                                                                                                                                                                                                                                                                               |
+| Missing permissions discovered while walking the flow                           | Check eligibility up front and disable workspaces that can't work, with the reason (section 4.1), so the user doesn't spend time on a flow that can't finish.                                                                                                                                                                                                                                                        |
+| Close the pane and the job appears in the tab                                   | Close only after creation (and the run request, when chosen) is accepted. On failure, keep the pane open on the failed operation with Retry.                                                                                                                                                                                                                                                                         |
+| State of the workflow is persisted                                              | Define what is persisted, when, and how resume works (section 5).                                                                                                                                                                                                                                                                                                                                                    |
+| Prevent duplicate jobs (same source, same destination)                          | Block, on the source step and again just before creating the job, because another tab or user may have created one in between.                                                                                                                                                                                                                                                                                       |
+
+## 3. Management tab
+
+Opened from the container context menu. One tab per container.
+
+### 3.1 Which jobs are listed
+
+Every copy job whose definition writes to this container, including jobs created in the Fabric UI:
+
+1. List the workspaces the user can access; in each, List Items with `type=CopyJob`. Requests run in parallel, with
+   a cap on concurrent requests.
+2. Get each copy job's definition, and keep the jobs with an activity whose destination is this database and
+   container, through a Cosmos DB connection whose host is this account.
+3. Cache the result for the session. Refresh repeats the scan. List Connections is limited to 50 calls per minute,
+   so it's called once per scan and cached.
+
+No cap on the number of workspaces: rows appear as they are found, with a progress indicator until the scan ends.
+
+Cases the scan can't settle:
+
+- **The destination connection isn't visible to the user** (List Connections only returns connections the caller
+  has permission for), so the account can't be confirmed. If the database and container names match, the job is
+  listed in a separate group, "Destination account can't be confirmed", with the reason. These rows aren't counted
+  as duplicates.
+- **Get Copy Job Definition returns 202.** Fabric doesn't expose `Location` to the browser, so the definition can't
+  be read ([getCopyJobDefinition](../src/Utils/ReverseEtlApi.ts)). The job is skipped, and a note under the table
+  says "N copy jobs couldn't be checked", with **Retry**.
+
+### 3.2 Table
+
+Columns:
+
+- Name (link: open in Fabric)
+- Workspace
+- Source: item / schema.table
+- Connection
+- Last run: status, start and end time; **Never run** when there is none
+
+Row actions (overflow menu): Run now, Cancel run, Open in Fabric, Delete. No in-app editing in v1; changes go
+through Open in Fabric.
+
+Toolbar: **New copy job**, **Refresh**.
+
+Banner above the table, when this browser has an unfinished draft for this container (section 5.4):
+
+> Copy job setup wasn't finished: _sales-lakehouse / dbo.orders_, stopped at _Review_. [Resume] [Discard]
+
+Empty state (no jobs): the pane opens automatically, as in the Loop design; on the draft if there is one.
+
+### 3.3 Refresh, no polling
+
+Status is read when the tab opens and when the user selects **Refresh**. After Run now or Cancel run, only that
+job's row is re-read once, to show that the request was accepted. Nothing polls.
+
+### 3.4 Delete
+
+Delete always deletes the copy job. Before confirming, Data Explorer looks for other copy jobs (from the scan in
+3.1, across the job's workspace) that still need the shared prerequisites:
+
+- **Connection:** another copy job uses it.
+- **Container access for the workspace identity:** another copy job in the same workspace writes to this container.
+
+The confirmation dialog then offers, for each prerequisite no other copy job needs, an unchecked option:
+
+- Also delete connection _name_. Shown only when the user can delete it (connection Owner).
+- Also remove workspace _name_'s identity access to this container. Removes only the container-scoped role
+  assignment Data Explorer grants, never one at database or account scope. Shown only when the user can delete role
+  assignments on the account.
+
+Both options warn that Data Explorer only checks copy jobs: pipelines, dataflows or shortcuts may also use them.
+The workspace identity itself is never deleted.
+
+### 3.5 Connections
+
+Data Explorer doesn't list or delete connections in the tab. Fabric already provides this under Settings >
+**Manage connections and gateways**: list, search, settings, sharing (User, User with resharing, Owner) and delete
+([data source management](https://learn.microsoft.com/fabric/data-factory/data-source-management)). Duplicating it
+would also mean duplicating sharing, which Data Explorer has no other reason to build. Instead:
+
+- The table shows each job's connection.
+- Delete cleans up a connection no copy job uses any more (3.4), which covers the connections Data Explorer creates.
+- A **Manage connections** link opens the Fabric page.
+
+Connections Data Explorer creates:
+
+- **Name:** `Cosmos DB {account} · {workspace}` (Fabric allows up to 200 characters).
+- **Reuse:** a visible connection to this account that uses workspace identity and has this name is reused.
+- **Not visible to this user:** a connection is visible only to the people it's shared with, so a teammate's
+  connection for the same account and workspace isn't found. Data Explorer creates a new one and, if Fabric rejects
+  the name as taken, adds a short suffix. Connections aren't shared automatically: that needs the connection role
+  APIs and more permissions, for little gain in v1.
+- Whether Fabric requires connection names to be unique is to be checked with the API checks pane before building
+  the suffix logic.
+
+## 4. Create pane
+
+Width 560 to 640 px (the panel default is 440 px). Footer: primary action, Back, Cancel. A compact step indicator at
+the top. New UI uses Fluent UI v9 and is built as a screen registry driven by a state machine, as in the existing
+container copy flow ([useCopyJobNavigation.ts](../src/Explorer/ContainerCopy/CreateCopyJob/Utils/useCopyJobNavigation.ts),
+[useCreateCopyJobScreensList.tsx](../src/Explorer/ContainerCopy/CreateCopyJob/Utils/useCreateCopyJobScreensList.tsx)),
+so steps can be inserted later (section 6).
+
+Steps: Source, Job, Review, then Progress. Destination access has no step of its own: eligibility is checked on
+Source, and the changes it needs are listed on Review.
+
+### 4.1 Source, with eligibility checks
+
+When the pane opens, Data Explorer checks in parallel:
+
+- Per workspace: the user's role, and whether the workspace has an identity (Get Workspace).
+- The account's Cosmos DB role assignments (one ARM list call), to see which workspace identities can already write
+  to this container.
+- Whether the user can create role assignments on the account.
+
+The workspace picker lists all workspaces. A workspace where the copy can't be set up is disabled, with the reason
+under its name:
+
+| Condition                                                                             | Note shown                                                                           |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Personal workspace (My workspace)                                                     | My workspace can't have a workspace identity.                                        |
+| User is Viewer                                                                        | You need the Contributor role or higher to create a copy job.                        |
+| No workspace identity, and the user isn't Admin                                       | No workspace identity. A workspace Admin needs to create one.                        |
+| The identity can't write to the container, and the user can't create role assignments | The workspace identity can't write to this container, and you can't grant it access. |
+
+Workspaces still being checked show a spinner and can't be picked yet. Then Lakehouse or Warehouse, then schema and
+table, as cascading pickers on the same step.
+
+Duplicate check when a table is picked: if a job with the same workspace, item, schema and table already writes to
+this container, show it with Open and Run now, and disable Next.
+
+### 4.2 Job
+
+- Name, prefilled (for example `cosmos-{container}-{table}`), validated against the workspace's items. Fabric
+  rejects a second item with the same name (`ItemDisplayNameAlreadyInUse`).
+- Run after creation (on by default).
+
+### 4.3 Review
+
+Summary sections: source, destination, changes that will be made (create the workspace identity, grant Cosmos DB
+Built-in Data Contributor on the container, create the connection; only those needed), job settings. The primary
+button says what happens: **Create** or **Create and run**. This is the single confirmation for all changes.
+
+### 4.4 Progress and result
+
+The pane stays open and lists the operations in order. Each row has a status icon:
+
+| Icon                     | Meaning                                     |
+| ------------------------ | ------------------------------------------- |
+| Empty circle             | Pending                                     |
+| Spinner                  | In progress                                 |
+| Filled circle with check | Done, or already in place (with that label) |
+| Error icon               | Failed, with the error and request ID       |
+
+Operations:
+
+1. Create workspace identity
+2. Grant access to the container
+3. Create connection
+4. Create copy job (with its definition, see 5.2)
+5. Start run (when chosen)
+
+On failure the list stops at the failed operation and offers **Retry** (runs the reconcile again) and **Close**
+(keeps the draft, section 5). On success: **View job** (selects the row in the tab) and **Done**. Run progress is
+tracked in the tab.
+
+Cancel is disabled while an operation is in flight. Closing the pane or browser then can't stop the operation on the
+server; the next open reconciles.
+
+## 5. Interruption and recovery
+
+### 5.1 What can interrupt creation
+
+- The user closes the pane, the tab, or the browser; the portal navigates away.
+- The token expires, or the session needs interactive sign-in.
+- Network failure, throttling, or a Fabric or ARM error.
+- A long-running operation outlives the page: identity provisioning, a 202 Create Copy Job.
+- Someone else changes state in between: removes the role, deletes the connection or the job.
+
+### 5.2 Create the job with its definition
+
+Create Copy Job accepts the definition in the same request
+([Create Copy Job](https://learn.microsoft.com/rest/api/fabric/copyjob/items/create-copy-job)). The job is never left
+existing without a definition, so there is no "setup incomplete" job to finish. The only job state left unfinished
+is "created, never run", which the row shows as **Never run** with Run now.
+
+Being verified with the API checks pane: "Create test copy job with definition" creates the job in one request and
+reads back the stored definition. If Fabric ignores a definition sent on create, fall back to create, then Update
+Definition, and add back a **Setup incomplete** row state with a **Finish setup** action.
+
+### 5.3 Reconcile, don't replay
+
+Every operation is written as check, then act only if needed:
+
+| Operation          | Check before acting                                                  | Safe to repeat because                                                                        |
+| ------------------ | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Workspace identity | Get Workspace: identity present, or provisioning                     | Provisioning is skipped when present; a pending identity is polled until ready                |
+| Container access   | ARM `sqlRoleAssignments` for the identity on the container           | Granting is skipped when a write role exists                                                  |
+| Connection         | List Connections: a visible one for this account and workspace (3.5) | An existing match is reused                                                                   |
+| Create copy job    | `copyJobId` in the draft, else a job with the draft's name           | The job is adopted, after checking its definition; Fabric rejects a second job named the same |
+| Start run          | List Item Job Instances: any run of this job                         | A second run is not started                                                                   |
+
+Polling a long-running operation the user started (identity provisioning, a 202 create) is part of finishing that
+operation, not status polling, and stops when it completes.
+
+Resuming never creates a second identity, role assignment, connection or job, and never starts a second run.
+Completed shared prerequisites are never rolled back.
+
+### 5.4 Where the state lives
+
+1. **Fabric (authoritative).** Once created, the job is in the tab from any browser (section 3.1).
+2. **Local draft.** Before the job exists, only this browser has the user's selections. The draft is saved to
+   `localStorage`, keyed by the container's ARM ID, after each step and before each operation:
+
+```ts
+interface CopyJobDraftV1 {
+  version: 1;
+  destination: { accountId: string; databaseId: string; containerId: string };
+  source?: { workspaceId: string; itemId: string; itemType: "Lakehouse" | "Warehouse"; schema: string; table: string };
+  job?: { displayName: string; runAfterCreation: boolean };
+  copyJobId?: string; // set as soon as Fabric returns it
+  step: "source" | "job" | "review" | "progress";
+  updatedAt: string;
+}
+```
+
+IDs and names only: no tokens, no credentials, no row data. One draft per container; drafts older than 7 days are
+discarded. The draft is deleted once the job is created and, when chosen, the run is accepted.
+
+A job whose create response was lost (202 without a readable `Location`) is found by the draft's name, which is
+unique in the workspace. No marker in the description is needed: the tab finds jobs by their definitions (3.1).
+
+### 5.5 How the user resumes
+
+Resume sits next to New, not instead of it: replacing New would block creating a different job until the draft is
+discarded.
+
+| Situation when the tab opens | What the user sees                                                                                                       |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Draft, no job yet            | Banner: Resume, Discard. New copy job asks: "Resume the unfinished setup, or start over?" Start over discards the draft. |
+| Job created, never run       | The row shows **Never run** with Run now.                                                                                |
+| No jobs, draft exists        | The pane opens on the draft.                                                                                             |
+
+Resume opens the pane with the selections restored, then:
+
+1. Re-acquires tokens silently; prompts only if interaction is required.
+2. Reruns the eligibility and duplicate checks, and checks the workspace, item and table still exist. Goes back to
+   the first step that's no longer valid, with what changed (for example "The table dbo.orders no longer exists in
+   sales-lakehouse").
+3. If everything is still valid, opens on Review, or on Progress if the draft has a `copyJobId`, with completed
+   operations shown as already in place.
+
+Discard deletes the local draft only.
+
+## 6. Scheduling (later phase)
+
+In the spec, not in v1. v1 shows no schedule controls, disabled or otherwise. Extension points:
+
+- Model execution apart from the definition: `runAfterCreation` in v1; a later `schedule?: CopyJobSchedule` in the
+  draft (version 2). A v1 draft has no `schedule`, which means not scheduled, so v1 drafts keep loading.
+- Schedules use the Job Scheduler APIs (Create, Update, List Item Schedules), not the copy job definition. Load and
+  save them independently.
+- Add a Schedule step between Job and Review through the screen registry. Review gains a Schedule section; the
+  primary button becomes **Create and schedule** when a schedule is set.
+- Reconcile gains one operation after creating the job: the schedule exists and matches.
+- Tab: a Trigger column (Manual, Every day at 02:00, Paused) and row actions Add schedule, Edit schedule, Pause or
+  resume schedule. Editing a schedule opens the pane directly on the Schedule step.
+- Create and Update Item Schedule need `Item.Execute.All` and `Item.ReadWrite.All`
+  ([FPA plan, section 3](./reverse-etl-fabric-fpa-plan.md#3-api-inventory-and-required-delegated-scopes)).
+
+## 7. API checks pane
+
+The internal pane ([ReverseEtlPanel.tsx](../src/Explorer/Panes/ReverseEtlPanel.tsx),
+[ReverseEtlApiChecks.tsx](../src/Explorer/Panes/ReverseEtlApiChecks.tsx)) stays for now, next to the production UI,
+to test Fabric and OneLake APIs with test tokens. It will be removed once the production UI ships: its strings
+aren't localized, and its tests are only quick smoke tests.
+
+## 8. Decisions
+
+| #   | Decision                                                                                                                               |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Create the copy job with its definition in one request; pending verification with the API checks pane (5.2).                           |
+| 2   | The tab lists every copy job writing to this container, including jobs created in Fabric (3.1).                                        |
+| 3   | Scan all workspaces the user can access, in parallel, cached for the session (3.1).                                                    |
+| 4   | One local draft per container, discarded after 7 days (5.4).                                                                           |
+| 5   | Resume banner next to New; New asks whether to resume or start over (5.5).                                                             |
+| 6   | One confirmation on Review; progress rows with pending, spinner, done and failed icons (4.3, 4.4).                                     |
+| 7   | Block ineligible workspaces up front: shown disabled, with the reason (4.1).                                                           |
+| 8   | One connection per account and workspace (section 2).                                                                                  |
+| 9   | Block duplicates: same workspace, item, schema, table and container (4.1).                                                             |
+| 10  | Run after creation on by default (4.2).                                                                                                |
+| 11  | Delete removes the job; offers to delete the connection and remove the identity's container access when no other job needs them (3.4). |
+| 12  | No in-app editing in v1 (3.2).                                                                                                         |
+| 13  | No polling; Refresh button (3.3).                                                                                                      |
+| 14  | Keep the API checks pane (section 7).                                                                                                  |
+| 15  | No connection manager in the tab: link to Fabric's Manage connections and gateways, and clean up on delete (3.5).                      |
+| 16  | Jobs whose connection the user can't see are listed in a separate "Destination account can't be confirmed" group (3.1).                |
+| 17  | Jobs whose definition can't be read are skipped, with a count and Retry (3.1).                                                         |
+| 18  | Reuse a visible connection; otherwise create one, with a suffix if the name is taken; don't share automatically (3.5).                 |
+| 19  | Connection name `Cosmos DB {account} · {workspace}` (3.5).                                                                             |
+| 20  | No cap on the workspace scan; rows appear progressively; List Connections cached (3.1).                                                |
+
+## 9. Open questions
+
+- Copy jobs with a workspace identity Cosmos DB connection work: verified copying schema-enabled lakehouse tables
+  and warehouse tables into a container. But Fabric's documentation lists only OneLake shortcuts, pipelines, semantic
+  models and Dataflows Gen2 as items that support workspace identity connections, and says others "might not work"
+  ([considerations and limitations](https://learn.microsoft.com/fabric/security/workspace-identity-authenticate#considerations-and-limitations)).
+  Ask the Data Factory team to confirm copy jobs are a supported scenario, not just one that works today, and to add
+  them to that list, so customer issues can be escalated and the docs can be linked from the UI.
+- Does Fabric ignore or honor a definition sent with Create Copy Job (5.2)? Check with the API checks pane.
+- Does Fabric require connection names to be unique (3.5)? Check with the API checks pane.
+- Scan cost with many workspaces and copy jobs (3.1): measure on a large tenant.
+- Which identity reads the source for runs no user starts (scheduling phase).

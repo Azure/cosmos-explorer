@@ -449,18 +449,36 @@ export const getWarehouseEndpoint = async (
   return endpoint;
 };
 
+const encodeBase64 = (text: string): string =>
+  btoa(Array.from(new TextEncoder().encode(text), (byte) => String.fromCharCode(byte)).join(""));
+
+const definitionPayload = (content: Record<string, unknown>) => ({
+  parts: [
+    {
+      path: "copyjob-content.json",
+      payload: encodeBase64(JSON.stringify(content)),
+      payloadType: "InlineBase64",
+    },
+  ],
+});
+
 // The browser can't read Location on 202 responses (Fabric only exposes RequestId and Date),
 // so a long-running create is resolved by finding the item by name.
+// With content, the job is created already configured, so no unconfigured job is left behind if the next call fails.
 export const createCopyJob = async (
   token: string,
   workspaceId: string,
   displayName: string,
   signal: AbortSignal,
-  pollMs = 3000,
+  { content, pollMs = 3000 }: { content?: Record<string, unknown>; pollMs?: number } = {},
 ): Promise<string | undefined> => {
   const { body } = await request(getFabricEndpoints().api, token, `/workspaces/${guid(workspaceId)}/copyJobs`, signal, {
     method: "POST",
-    body: { displayName, description: "Created by the Data Explorer Reverse ETL API checks." },
+    body: {
+      displayName,
+      description: "Created by the Data Explorer Reverse ETL API checks.",
+      ...(content ? { definition: definitionPayload(content) } : {}),
+    },
   });
   const id = isRecord(body) ? stringField(body, "id") : undefined;
   if (id) {
@@ -548,9 +566,6 @@ export const buildCopyJobContent = (spec: CopyJobSpec): Record<string, unknown> 
   ],
 });
 
-const encodeBase64 = (text: string): string =>
-  btoa(Array.from(new TextEncoder().encode(text), (byte) => String.fromCharCode(byte)).join(""));
-
 const pick = (value: unknown, ...keys: (string | number)[]): unknown =>
   keys.reduce<unknown>(
     (current, key) =>
@@ -635,20 +650,7 @@ export const updateCopyJobDefinition = async (
       token,
       `/workspaces/${guid(workspaceId)}/copyJobs/${guid(copyJobId)}/updateDefinition`,
       signal,
-      {
-        method: "POST",
-        body: {
-          definition: {
-            parts: [
-              {
-                path: "copyjob-content.json",
-                payload: encodeBase64(JSON.stringify(content)),
-                payloadType: "InlineBase64",
-              },
-            ],
-          },
-        },
-      },
+      { method: "POST", body: { definition: definitionPayload(content) } },
     )
   ).status;
 

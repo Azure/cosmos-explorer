@@ -414,12 +414,66 @@ export const ReverseEtlApiChecks: React.FC<ReverseEtlApiChecksProps> = ({ isOpen
     noSourceConnection,
     ...connections.filter(isWarehouse ? isWarehouseConnection : isLakehouseConnection),
   ];
-  const canUpdateDefinition = !!copyJobId && !!source && !!copyTable && !!destination;
-  const missingForDefinition = [
-    !copyJobId && t("reverseEtl.checks.missingCopyJob"),
+  const canBuildContent = !!source && !!copyTable && !!destination;
+  const canUpdateDefinition = !!copyJobId && canBuildContent;
+  const missingForContent = [
     !copyTable && t(isWarehouse ? "reverseEtl.checks.missingWarehouseTable" : "reverseEtl.checks.missingTable"),
     !destination && t("reverseEtl.checks.missingDestination"),
   ].filter((reason): reason is string => !!reason);
+  const missingForDefinition = [!copyJobId && t("reverseEtl.checks.missingCopyJob"), ...missingForContent].filter(
+    (reason): reason is string => !!reason,
+  );
+  const definitionPlan = () =>
+    t("reverseEtl.checks.updateDefinitionPlan", {
+      table: tableKey(copyTable as OneLakeTable),
+      source: source?.displayName ?? "",
+      databaseId,
+      containerId,
+      connection: destination?.displayName ?? "",
+    });
+
+  // Builds the copy job content for the picked source and destination; refuses a workspace identity connection
+  // when the workspace has no identity, because that copy can't write to Cosmos DB.
+  const buildContent = async (fabricToken: string, abort: AbortSignal): Promise<Record<string, unknown>> => {
+    const selected = source as FabricItem;
+    const connection = destination as FabricConnection;
+    const content = buildCopyJobContent({
+      workspaceId,
+      source:
+        selected.type === "Warehouse"
+          ? {
+              type: "Warehouse",
+              id: selected.id,
+              endpoint: await getWarehouseEndpoint(fabricToken, workspaceId, selected.id, abort),
+            }
+          : { type: "Lakehouse", id: selected.id },
+      table: copyTable as OneLakeTable,
+      sourceConnectionId: sourceConnection?.id,
+      cosmosConnectionId: connection.id,
+      databaseId,
+      containerId,
+    });
+    if (
+      connection.credentialType === "WorkspaceIdentity" &&
+      !(await hasWorkspaceIdentity(fabricToken, workspaceId, abort))
+    ) {
+      throw new Error(
+        t("reverseEtl.checks.workspaceIdentityMissing", {
+          connection: connection.displayName,
+          workspace: workspace?.displayName ?? workspaceId,
+        }),
+      );
+    }
+    return content;
+  };
+
+  // An accepted write can still leave another definition in place, so read back what Fabric stored.
+  const storedSummary = async (fabricToken: string, jobId: string, abort: AbortSignal): Promise<string | undefined> => {
+    const stored = (await getCopyJobDefinition(fabricToken, workspaceId, jobId, abort)).find(
+      (part) => part.path === "copyjob-content.json",
+    );
+    return stored ? describeCopyJobContent(stored.content) : undefined;
+  };
 
   return (
     <section aria-label={t("reverseEtl.checks.title")}>
@@ -874,59 +928,51 @@ export const ReverseEtlApiChecks: React.FC<ReverseEtlApiChecksProps> = ({ isOpen
           }}
         />
         <CheckRow
+          label="Create test copy job with definition"
+          purpose="copy"
+          scope={isWarehouse ? "CopyJob.ReadWrite.All, Warehouse.Read.All" : "CopyJob.ReadWrite.All"}
+          disabled={!workspace || !!copyJobId || !canBuildContent}
+          hint={
+            canBuildContent
+              ? definitionPlan()
+              : `Can't create a configured copy job yet: ${missingForContent.join("; ")}.`
+          }
+          signal={signal}
+          onRun={async (abort) => {
+            const fabricToken = await fabric();
+            const content = await buildContent(fabricToken, abort);
+            const id = await createCopyJob(fabricToken, workspaceId, testName(), abort, { content });
+            if (!id) {
+              throw new Error(t("reverseEtl.checks.createCopyJobPending"));
+            }
+            setCopyJobId(id);
+            setRunId(undefined);
+            const summary = await storedSummary(fabricToken, id, abort);
+            setConfigured(!!summary);
+            if (!summary) {
+              throw new Error(
+                `Created ${id}, but the stored definition has no source table and destination container, so Fabric ignored the definition sent with the create request.`,
+              );
+            }
+            return `Created ${id} with its definition: ${summary}`;
+          }}
+        />
+        <CheckRow
           label={t("reverseEtl.checks.updateDefinition")}
           purpose="copy"
           scope={isWarehouse ? "CopyJob.ReadWrite.All, Warehouse.Read.All" : "CopyJob.ReadWrite.All"}
           disabled={!canUpdateDefinition}
           hint={
             canUpdateDefinition
-              ? t("reverseEtl.checks.updateDefinitionPlan", {
-                  table: tableKey(copyTable as OneLakeTable),
-                  source: source?.displayName ?? "",
-                  databaseId,
-                  containerId,
-                  connection: destination?.displayName ?? "",
-                })
+              ? definitionPlan()
               : t("reverseEtl.checks.updateDefinitionNeeds", { missing: missingForDefinition.join("; ") })
           }
           signal={signal}
           onRun={async (abort) => {
             const fabricToken = await fabric();
-            const selected = source as FabricItem;
-            const content = buildCopyJobContent({
-              workspaceId,
-              source:
-                selected.type === "Warehouse"
-                  ? {
-                      type: "Warehouse",
-                      id: selected.id,
-                      endpoint: await getWarehouseEndpoint(fabricToken, workspaceId, selected.id, abort),
-                    }
-                  : { type: "Lakehouse", id: selected.id },
-              table: copyTable as OneLakeTable,
-              sourceConnectionId: sourceConnection?.id,
-              cosmosConnectionId: (destination as FabricConnection).id,
-              databaseId,
-              containerId,
-            });
-            const connection = destination as FabricConnection;
-            if (
-              connection.credentialType === "WorkspaceIdentity" &&
-              !(await hasWorkspaceIdentity(fabricToken, workspaceId, abort))
-            ) {
-              throw new Error(
-                t("reverseEtl.checks.workspaceIdentityMissing", {
-                  connection: connection.displayName,
-                  workspace: workspace?.displayName ?? workspaceId,
-                }),
-              );
-            }
+            const content = await buildContent(fabricToken, abort);
             const status = await updateCopyJobDefinition(fabricToken, workspaceId, copyJob, content, abort);
-            // An accepted update can still leave the old definition in place, so read back what Fabric stored.
-            const stored = (await getCopyJobDefinition(fabricToken, workspaceId, copyJob, abort)).find(
-              (part) => part.path === "copyjob-content.json",
-            );
-            const summary = stored ? describeCopyJobContent(stored.content) : undefined;
+            const summary = await storedSummary(fabricToken, copyJob, abort);
             if (!summary) {
               throw new Error(t("reverseEtl.checks.definitionNotStored", { status }));
             }
