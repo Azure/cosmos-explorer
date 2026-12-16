@@ -466,6 +466,11 @@ export const findDuplicate = (
 ) => CopyJobRow | undefined; // matched rows only
 ```
 
+> **Done (2026-12-16), commit `cffc9535` (format: `81603752`; shared `ContainerTarget` type: `10e7c24a`):** scan and
+> `findDuplicate` as specified, plus `CopyJobRow.sourceItem?: FabricItem`, filled from the workspace's item list
+> when the source is in the same workspace, for the tab's Source column (leader, 95%). Advisor review
+> (claude-opus-5.5): approved, 88%. Tests: 7 in `copyJobScan.test.ts`.
+
 ### WI-3 Workspace eligibility (astra)
 
 File: `src/Explorer/ReverseEtl/workspaceEligibility.ts` (+ test). No UI strings.
@@ -497,6 +502,11 @@ export const loadEligibility = (
 ) => Promise<void>; // three List Workspaces calls (all; Admin; Admin,Member,Contributor), Get Workspace per
 // workspace that isn't personal or viewer, listContainerWriters and getRoleAssignmentPermissions once each.
 ```
+
+> **Done (2026-12-16), commit `0e9f3ab8`:** as specified, plus `WorkspaceEligibility.error?: unknown` for a
+> workspace whose identity couldn't be read, so one failing workspace doesn't block the others (leader, 90%).
+> Advisor review (claude-opus-5.5): approved, 85%; for WI-7: treat `error` as not selectable (not only `reason`).
+> Tests: 7 in `workspaceEligibility.test.ts`.
 
 ### WI-4 Draft store (terra)
 
@@ -557,6 +567,13 @@ export const runCreateCopyJob = (
   signal: AbortSignal,
 ) => Promise<{ copyJobId: string; runStarted: boolean }>; // stops and rethrows at the first failure
 ```
+
+> **Done (2026-12-16), commit `bd4f3629`:** as specified, plus `CreateCopyJobInput.description` (the UI passes the
+> text, pending D5) and `CopyJobNameInUseError`. Decision (advisor review, claude-opus-5.5, 85%): an existing job is
+> adopted only when its destination connection is also the one this flow uses, so a same-named job writing to
+> another account isn't adopted. The connection-name suffix stays parked on D4. Remaining risk noted by the
+> advisor: right after Run, Fabric may not list the new run yet, so a very fast resume could start a second run.
+> Tests: 10 in `createCopyJobFlow.test.ts`.
 
 ### WI-6 Management tab, WI-7 Create pane, WI-8 Resume, WI-9 Delete
 
