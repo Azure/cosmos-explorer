@@ -64,6 +64,7 @@
     "./src/Explorer/Panes/ReverseEtlPanel.test.tsx",
     "./src/Explorer/Panes/Tables/Validators/EntityPropertyNameValidator.ts",
     "./src/Explorer/Panes/Tables/Validators/EntityPropertyValidationCommon.ts",
+    "./src/Explorer/ReverseEtl/types.ts",
     "./src/Explorer/Tables/Constants.ts",
     "./src/Explorer/Tables/CqlUtilities.test.ts",
     "./src/Explorer/Tables/CqlUtilities.ts",
