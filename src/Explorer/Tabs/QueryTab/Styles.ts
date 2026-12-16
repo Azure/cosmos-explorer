@@ -56,6 +56,10 @@ export const useQueryTabStyles = makeStyles({
   queryResultsViewer: {
     flexGrow: 1,
   },
+  queryResultsMessageBar: {
+    flexShrink: 0,
+    marginBottom: "8px",
+  },
   queryResultsBar: {
     display: "flex",
     flexDirection: "row",

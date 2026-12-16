@@ -44,6 +44,7 @@ import { isDataplaneRbacSupported } from "Utils/APITypeUtils";
 import { acquireMsalTokenForAccount } from "Utils/AuthorizationUtils";
 import { logConsoleError, logConsoleInfo } from "Utils/NotificationConsoleUtils";
 import * as PriorityBasedExecutionUtils from "Utils/PriorityBasedExecutionUtils";
+import { isQueryControlEnforcedByRUThreshold } from "Utils/QueryUtils";
 import { getReadOnlyKeys, listKeys } from "Utils/arm/generatedClients/cosmos/databaseAccounts";
 import { useClientWriteEnabled } from "hooks/useClientWriteEnabled";
 import { useSidePanel } from "hooks/useSidePanel";
@@ -62,6 +63,8 @@ export interface DataPlaneRbacState {
 }
 
 type DataPlaneRbacStore = UseStore<Partial<DataPlaneRbacState>>;
+
+const enhancedQueryControlId = "enhanced-query-control";
 
 const useStyles = makeStyles({
   bulletList: {
@@ -93,6 +96,12 @@ const useStyles = makeStyles({
     paddingBottom: "10px",
     fontSize: "12px",
   },
+  sectionLink: {
+    ":any-link": {
+      color: "var(--colorBrandForeground1)",
+      textDecorationLine: "underline",
+    },
+  },
   subHeader: {
     marginRight: "5px",
     fontSize: "12px",
@@ -109,6 +118,8 @@ export const SettingsPane: FunctionComponent<{ explorer: Explorer }> = ({
   explorer: Explorer;
 }): JSX.Element => {
   const closeSidePanel = useSidePanel((state) => state.closeSidePanel);
+  const [openSections, setOpenSections] = useState<string[]>([]);
+  const queryControlHeader = React.useRef<HTMLButtonElement>(null);
   const [isExecuting, setIsExecuting] = useState<boolean>(false);
   const [refreshExplorer] = useState<boolean>(false);
   const [pageOption, setPageOption] = useState<string>(
@@ -223,6 +234,9 @@ export const SettingsPane: FunctionComponent<{ explorer: Explorer }> = ({
     configContext.platform !== Platform.Fabric &&
     !isEmulator;
   const shouldShowPriorityLevelOption = PriorityBasedExecutionUtils.isFeatureEnabled() && !isEmulator;
+  const queryControlEnforcedByRUThreshold = isQueryControlEnforcedByRUThreshold(ruThresholdEnabled);
+  const effectiveQueryControlEnabled = queryControlEnforcedByRUThreshold || queryControlEnabled;
+  const effectiveMaxDegreeOfParallelism = queryControlEnforcedByRUThreshold ? 1 : maxDegreeOfParallelism;
 
   const uniqueAccountRegions = new Set<string>();
   const regionOptions: IDropdownOption[] = [];
@@ -424,12 +438,8 @@ export const SettingsPane: FunctionComponent<{ explorer: Explorer }> = ({
       `Updated items per page setting to ${LocalStorageUtility.getEntryNumber(StorageKey.ActualItemPerPage)}`,
     );
     logConsoleInfo(`${crossPartitionQueryEnabled ? "Enabled" : "Disabled"} cross-partition query feed option`);
-    logConsoleInfo(`${queryControlEnabled ? "Enabled" : "Disabled"} query control option`);
-    logConsoleInfo(
-      `Updated the max degree of parallelism query feed option to ${LocalStorageUtility.getEntryNumber(
-        StorageKey.MaxDegreeOfParellism,
-      )}`,
-    );
+    logConsoleInfo(`${effectiveQueryControlEnabled ? "Enabled" : "Disabled"} query control option`);
+    logConsoleInfo(`Updated the max degree of parallelism query feed option to ${effectiveMaxDegreeOfParallelism}`);
     logConsoleInfo(`Updated priority level setting to ${LocalStorageUtility.getEntryString(StorageKey.PriorityLevel)}`);
 
     if (shouldShowGraphAutoVizOption) {
@@ -696,7 +706,12 @@ export const SettingsPane: FunctionComponent<{ explorer: Explorer }> = ({
     <RightPaneForm {...genericPaneProps}>
       <div className={`paneMainContent ${styles.container}`}>
         {!isFabricNative() && (
-          <Accordion className={`customAccordion ${styles.firstItem}`} collapsible>
+          <Accordion<string>
+            className={`customAccordion ${styles.firstItem}`}
+            collapsible
+            openItems={openSections}
+            onToggle={(_, { openItems }) => setOpenSections(openItems)}
+          >
             {shouldShowQueryPageOptions && (
               <AccordionItem value="1">
                 <AccordionHeader>
@@ -885,6 +900,19 @@ export const SettingsPane: FunctionComponent<{ explorer: Explorer }> = ({
                       <div className={styles.settingsSectionDescription}>
                         {t(Keys.panes.settings.ruLimitDescription)}
                       </div>
+                      <div className={styles.settingsSectionDescription}>
+                        <a
+                          className={styles.sectionLink}
+                          href={`#${enhancedQueryControlId}`}
+                          onClick={(event) => {
+                            event.preventDefault();
+                            setOpenSections([enhancedQueryControlId]);
+                            queryControlHeader.current?.focus();
+                          }}
+                        >
+                          {t(Keys.panes.settings.enhancedQueryControl)}
+                        </a>
+                      </div>
                       <Toggle
                         styles={toggleStyles}
                         label={t(Keys.panes.settings.enableRuLimit)}
@@ -1064,71 +1092,90 @@ export const SettingsPane: FunctionComponent<{ explorer: Explorer }> = ({
                 </AccordionPanel>
               </AccordionItem>
             )}
-            {shouldShowEnhancedQueryControl && (
-              <AccordionItem value="10">
-                <AccordionHeader>
-                  <div className={styles.header}>{t(Keys.panes.settings.enhancedQueryControl)}</div>
+            {(shouldShowEnhancedQueryControl || shouldShowParallelismOption) && (
+              <AccordionItem value={enhancedQueryControlId}>
+                <AccordionHeader button={{ id: enhancedQueryControlId, ref: queryControlHeader }}>
+                  <div className={styles.header}>
+                    {t(
+                      shouldShowEnhancedQueryControl
+                        ? Keys.panes.settings.enhancedQueryControl
+                        : Keys.panes.settings.maxDegreeOfParallelism,
+                    )}
+                  </div>
                 </AccordionHeader>
                 <AccordionPanel>
-                  <div className={styles.settingsSectionContainer}>
-                    <div className={styles.settingsSectionDescription}>
-                      {t(Keys.panes.settings.maxDegreeOfParallelismQuery)}
-                      <a
-                        href="https://learn.microsoft.com/en-us/azure/cosmos-db/nosql/performance-tips-query-sdk?tabs=v3&pivots=programming-language-nodejs#enhanced-query-control"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        {" "}
-                        {t(Keys.common.learnMore)}{" "}
-                      </a>
+                  {shouldShowEnhancedQueryControl && (
+                    <div className={styles.settingsSectionContainer}>
+                      <div className={styles.settingsSectionDescription}>
+                        {t(Keys.panes.settings.maxDegreeOfParallelismQuery)}
+                        <a
+                          href="https://learn.microsoft.com/en-us/azure/cosmos-db/nosql/performance-tips-query-sdk?tabs=v3&pivots=programming-language-nodejs#enhanced-query-control"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          {" "}
+                          {t(Keys.common.learnMore)}{" "}
+                        </a>
+                      </div>
+                      <Checkbox
+                        styles={{
+                          label: { padding: 0 },
+                        }}
+                        className="padding"
+                        ariaLabel={t(Keys.panes.settings.enableQueryControl)}
+                        checked={effectiveQueryControlEnabled}
+                        disabled={queryControlEnforcedByRUThreshold}
+                        onChange={() => setQueryControlEnabled(!queryControlEnabled)}
+                        onRenderLabel={() => (
+                          <span style={{ color: "var(--colorNeutralForeground1)" }}>
+                            {t(Keys.panes.settings.enableQueryControl)}
+                          </span>
+                        )}
+                      />
+                      <div className={styles.settingsSectionDescription}>
+                        {t(
+                          queryControlEnforcedByRUThreshold
+                            ? Keys.panes.settings.queryControlRuLimitDescription
+                            : queryControlEnabled
+                            ? Keys.panes.settings.queryControlEnabledDescription
+                            : Keys.panes.settings.queryControlDisabledDescription,
+                        )}
+                      </div>
                     </div>
-                    <Checkbox
-                      styles={{
-                        label: { padding: 0 },
-                      }}
-                      className="padding"
-                      ariaLabel={t(Keys.panes.settings.enableQueryControl)}
-                      checked={queryControlEnabled}
-                      onChange={() => setQueryControlEnabled(!queryControlEnabled)}
-                      onRenderLabel={() => (
-                        <span style={{ color: "var(--colorNeutralForeground1)" }}>
-                          {t(Keys.panes.settings.enableQueryControl)}
-                        </span>
+                  )}
+                  {shouldShowParallelismOption && (
+                    <div className={styles.settingsSectionContainer}>
+                      <div className={styles.settingsSectionDescription}>
+                        {t(Keys.panes.settings.maxDegreeOfParallelismDescription)}
+                      </div>
+                      {effectiveMaxDegreeOfParallelism < 1 && (
+                        <div className={styles.settingsSectionDescription}>
+                          {t(Keys.panes.settings.maxDegreeOfParallelismUnlimitedDescription)}
+                        </div>
                       )}
-                    />
-                  </div>
-                </AccordionPanel>
-              </AccordionItem>
-            )}
-            {shouldShowParallelismOption && (
-              <AccordionItem value="10">
-                <AccordionHeader>
-                  <div className={styles.header}>{t(Keys.panes.settings.maxDegreeOfParallelism)}</div>
-                </AccordionHeader>
-                <AccordionPanel>
-                  <div className={styles.settingsSectionContainer}>
-                    <div className={styles.settingsSectionDescription}>
-                      {t(Keys.panes.settings.maxDegreeOfParallelismDescription)}
+                      <SpinButton
+                        min={-1}
+                        step={1}
+                        className="textfontclr"
+                        role="textbox"
+                        id="max-degree"
+                        value={"" + effectiveMaxDegreeOfParallelism}
+                        disabled={queryControlEnforcedByRUThreshold}
+                        onIncrement={(newValue) =>
+                          setMaxDegreeOfParallelism(parseInt(newValue) + 1 || maxDegreeOfParallelism)
+                        }
+                        onDecrement={(newValue) =>
+                          setMaxDegreeOfParallelism(parseInt(newValue) - 1 || maxDegreeOfParallelism)
+                        }
+                        onValidate={(newValue) =>
+                          setMaxDegreeOfParallelism(parseInt(newValue) || maxDegreeOfParallelism)
+                        }
+                        ariaLabel={t(Keys.panes.settings.maxDegreeOfParallelism)}
+                        label={t(Keys.panes.settings.maxDegreeOfParallelism)}
+                        styles={spinButtonStyles}
+                      />
                     </div>
-                    <SpinButton
-                      min={-1}
-                      step={1}
-                      className="textfontclr"
-                      role="textbox"
-                      id="max-degree"
-                      value={"" + maxDegreeOfParallelism}
-                      onIncrement={(newValue) =>
-                        setMaxDegreeOfParallelism(parseInt(newValue) + 1 || maxDegreeOfParallelism)
-                      }
-                      onDecrement={(newValue) =>
-                        setMaxDegreeOfParallelism(parseInt(newValue) - 1 || maxDegreeOfParallelism)
-                      }
-                      onValidate={(newValue) => setMaxDegreeOfParallelism(parseInt(newValue) || maxDegreeOfParallelism)}
-                      ariaLabel={t(Keys.panes.settings.maxDegreeOfParallelism)}
-                      label={t(Keys.panes.settings.maxDegreeOfParallelism)}
-                      styles={spinButtonStyles}
-                    />
-                  </div>
+                  )}
                 </AccordionPanel>
               </AccordionItem>
             )}

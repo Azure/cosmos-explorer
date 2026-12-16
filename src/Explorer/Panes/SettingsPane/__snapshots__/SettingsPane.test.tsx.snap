@@ -13,6 +13,8 @@ exports[`Settings Pane should render Default properly 1`] = `
     <Accordion
       className="customAccordion ___1uf6361_0000000 fz7g6wx"
       collapsible={true}
+      onToggle={[Function]}
+      openItems={[]}
     >
       <AccordionItem
         value="1"
@@ -230,7 +232,18 @@ exports[`Settings Pane should render Default properly 1`] = `
             <div
               className="___10gar1i_0000000 f1fow5ox f1ugzwwg"
             >
-              If a query exceeds a configured RU limit, the query will be aborted.
+              Pauses loading more results at this limit. Work in progress can exceed it. Changes apply to new query runs.
+            </div>
+            <div
+              className="___10gar1i_0000000 f1fow5ox f1ugzwwg"
+            >
+              <a
+                className="___1ejpthm_0000000 f1hh38vl f1e2w9m1"
+                href="#enhanced-query-control"
+                onClick={[Function]}
+              >
+                Enhanced query control
+              </a>
             </div>
             <StyledToggleBase
               defaultChecked={true}
@@ -677,9 +690,18 @@ exports[`Settings Pane should render Default properly 1`] = `
         </AccordionPanel>
       </AccordionItem>
       <AccordionItem
-        value="10"
+        value="enhanced-query-control"
       >
-        <AccordionHeader>
+        <AccordionHeader
+          button={
+            {
+              "id": "enhanced-query-control",
+              "ref": {
+                "current": null,
+              },
+            }
+          }
+        >
           <div
             className="___j7dlp70_0000000 fq02s40 f19n0e5"
           >
@@ -693,7 +715,7 @@ exports[`Settings Pane should render Default properly 1`] = `
             <div
               className="___10gar1i_0000000 f1fow5ox f1ugzwwg"
             >
-              Query up to the max degree of parallelism.
+              Use query control to adjust how results are returned during parallel query execution.
               <a
                 href="https://learn.microsoft.com/en-us/azure/cosmos-db/nosql/performance-tips-query-sdk?tabs=v3&pivots=programming-language-nodejs#enhanced-query-control"
                 rel="noopener noreferrer"
@@ -706,8 +728,9 @@ exports[`Settings Pane should render Default properly 1`] = `
             </div>
             <StyledCheckboxBase
               ariaLabel="Enable query control"
-              checked={false}
+              checked={true}
               className="padding"
+              disabled={true}
               onChange={[Function]}
               onRenderLabel={[Function]}
               styles={
@@ -718,31 +741,24 @@ exports[`Settings Pane should render Default properly 1`] = `
                 }
               }
             />
+            <div
+              className="___10gar1i_0000000 f1fow5ox f1ugzwwg"
+            >
+              RU Limit requires query control and a Max degree of parallelism of 1. Turn off RU Limit to change these settings.
+            </div>
           </div>
-        </AccordionPanel>
-      </AccordionItem>
-      <AccordionItem
-        value="10"
-      >
-        <AccordionHeader>
-          <div
-            className="___j7dlp70_0000000 fq02s40 f19n0e5"
-          >
-            Max degree of parallelism
-          </div>
-        </AccordionHeader>
-        <AccordionPanel>
           <div
             className="___1evh9ps_0000000 fo7qwa0 f19n0e5"
           >
             <div
               className="___10gar1i_0000000 f1fow5ox f1ugzwwg"
             >
-              Gets or sets the number of concurrent operations run client side during parallel query execution. A positive property value limits the number of concurrent operations to the set value. If it is set to less than 0, the system automatically decides the number of concurrent operations to run.
+              A positive value limits how many partitions the SDK processes concurrently during a parallel query.
             </div>
             <StyledSpinButton
               ariaLabel="Max degree of parallelism"
               className="textfontclr"
+              disabled={true}
               id="max-degree"
               label="Max degree of parallelism"
               min={-1}
@@ -789,7 +805,7 @@ exports[`Settings Pane should render Default properly 1`] = `
                   },
                 }
               }
-              value="6"
+              value="1"
             />
           </div>
         </AccordionPanel>
@@ -937,6 +953,8 @@ exports[`Settings Pane should render Gremlin properly 1`] = `
     <Accordion
       className="customAccordion ___1uf6361_0000000 fz7g6wx"
       collapsible={true}
+      onToggle={[Function]}
+      openItems={[]}
     >
       <AccordionItem
         value="7"

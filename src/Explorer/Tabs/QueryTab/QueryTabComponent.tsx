@@ -145,6 +145,7 @@ class QueryTabComponentImpl extends React.Component<QueryTabComponentImplProps, 
   public isPreferredApiMongoDB: boolean;
   public isCloseClicked: boolean;
   private _iterator: MinimalQueryIterator;
+  private queryExecutionSettings: QueryUtils.QueryExecutionSettings;
   private queryAbortController: AbortController;
   queryEditor: React.RefObject<EditorReact>;
   private timeoutId: NodeJS.Timeout | undefined;
@@ -309,11 +310,15 @@ class QueryTabComponentImpl extends React.Component<QueryTabComponentImplProps, 
 
     this.queryAbortController = new AbortController();
     if (this._iterator === undefined) {
+      this.queryExecutionSettings = QueryUtils.getQueryExecutionSettings();
       this._iterator = this.props.isPreferredApiMongoDB
         ? queryIterator(this.props.collection.databaseId, this.props.viewModelcollection, query)
         : queryDocuments(this.props.collection.databaseId, this.props.collection.id(), query, {
             enableCrossPartitionQuery: HeadersUtility.shouldEnableCrossPartitionKey(),
             abortSignal: this.queryAbortController.signal,
+            enableQueryControl: this.queryExecutionSettings.enableQueryControl,
+            maxDegreeOfParallelism: this.queryExecutionSettings.maxDegreeOfParallelism,
+            bufferItems: false,
           } as unknown as FeedOptions);
     }
 
@@ -366,6 +371,7 @@ class QueryTabComponentImpl extends React.Component<QueryTabComponentImplProps, 
       const queryResults: ViewModels.QueryResults = await QueryUtils.queryPagesUntilContentPresent(
         firstItemIndex,
         queryDocuments,
+        this.queryExecutionSettings,
       );
       if (queryResults.ruThresholdExceeded) {
         this.props.tabsBaseInstance.isExecutionWarning(true);
