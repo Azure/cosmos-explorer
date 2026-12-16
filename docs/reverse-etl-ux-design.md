@@ -422,6 +422,13 @@ export const listContainerWriters = (accountId, databaseId, containerId, signal)
 export const removeContainerAccess = (accountId, principalId, databaseId, containerId, signal) => Promise<number>;
 ```
 
+> **Done (2026-12-16), commit `4b01b70a` (format: `15b69063`):** added the WI-1 interfaces as specified. Decision
+> (advisor review, claude-opus-5.5, 80%): `removeContainerAccess` compares the database and container part of the
+> scope exactly (Cosmos DB ids are case-sensitive), the account prefix and role definition case-insensitively.
+> Left as is, noted for a follow-up: the pre-existing `coversContainer` (used by `listContainerWriters`) compares
+> case-insensitively, so it can over-report a writer on a container whose name differs only by case (read-only).
+> Tests: 14 added across the three adjacent test files.
+
 ### WI-2 Copy job scan (astra)
 
 File: `src/Explorer/ReverseEtl/copyJobScan.ts` (+ test). No UI strings.
@@ -514,6 +521,10 @@ export const loadDraft = (destination: CopyJobDraftV1["destination"]) => CopyJob
 export const saveDraft = (draft: CopyJobDraftInput) => void; // sets version and updatedAt
 export const discardDraft = (destination: CopyJobDraftV1["destination"]) => void;
 ```
+
+> **Done (2026-12-16), commit `de3f7c1d`:** `copyJobDraft.ts` as specified and
+> `AppStateComponentNames.ReverseEtlCopyJobDraft` (D3, operator). Not added to `tsconfig.strict.json`: it imports
+> `AppStatePersistenceUtility`, which isn't strict-clean (leader, 95%). Tests: 8 in `copyJobDraft.test.ts`.
 
 ### WI-5 Create flow logic (astra)
 
