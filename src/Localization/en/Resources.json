@@ -40,6 +40,17 @@
   },
   "reverseEtl": {
     "title": "Reverse ETL API checks",
+    "resume": {
+      "banner": "Copy job setup wasn't finished: {{item}} / {{table}}, stopped at {{step}}.",
+      "resume": "Resume",
+      "discard": "Discard",
+      "prompt": "Resume the unfinished setup, or start over?",
+      "startOver": "Start over",
+      "workspaceGone": "The workspace {{workspace}} is no longer available.",
+      "workspaceUnusable": "This workspace can no longer be used: {{reason}}",
+      "itemGone": "{{item}} is no longer available.",
+      "tableGone": "The table {{table}} no longer exists in {{item}}."
+    },
     "create": {
       "item": "Lakehouse or warehouse",
       "table": "Table",

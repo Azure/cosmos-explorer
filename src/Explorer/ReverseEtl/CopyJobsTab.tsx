@@ -1,5 +1,10 @@
 import {
   Button,
+  Dialog,
+  DialogActions,
+  DialogBody,
+  DialogSurface,
+  DialogTitle,
   Link,
   Menu,
   MenuItem,
@@ -22,6 +27,7 @@ import { MoreHorizontalRegular } from "@fluentui/react-icons";
 import { stringifyError } from "Common/stringifyError";
 import { ReverseEtlPanel } from "Explorer/Panes/ReverseEtlPanel";
 import { CreateCopyJobPanel } from "Explorer/ReverseEtl/CreateCopyJobPanel";
+import { CopyJobDraftV1, discardDraft, loadDraft } from "Explorer/ReverseEtl/copyJobDraft";
 import { CopyJobRow, scanCopyJobs } from "Explorer/ReverseEtl/copyJobScan";
 import { CosmosFluentProvider } from "Explorer/Theme/ThemeUtil";
 import { t } from "Localization/t";
@@ -59,6 +65,9 @@ const lastRunText = (latest: ListedJob["latest"]): string => {
 
 export const CopyJobsTab: React.FC<{ databaseId: string; containerId: string }> = ({ databaseId, containerId }) => {
   const controller = useRef<AbortController>();
+  const firstScan = useRef(true);
+  const copyJobPaneOpen = useRef(false);
+  const paneReachedCreate = useRef(false);
   const [jobs, setJobs] = useState<ListedJob[]>([]);
   const [selectedId, setSelectedId] = useState<string>();
   const [scanning, setScanning] = useState(true);
@@ -66,6 +75,9 @@ export const CopyJobsTab: React.FC<{ databaseId: string; containerId: string }> 
   const [unreadable, setUnreadable] = useState(0);
   const [workspacesFailed, setWorkspacesFailed] = useState(0);
   const [error, setError] = useState<unknown>();
+  const [draft, setDraft] = useState<CopyJobDraftV1>();
+  const [promptOpen, setPromptOpen] = useState(false);
+  const [autoOpen, setAutoOpen] = useState<{ draft?: CopyJobDraftV1 }>();
   const { portal } = getFabricEndpoints();
   const actionsLabel = t("containerCopy.monitorJobs.columns.actions");
   const getTarget = useCallback(
@@ -104,6 +116,11 @@ export const CopyJobsTab: React.FC<{ databaseId: string; containerId: string }> 
       controller.current?.abort();
       controller.current = new AbortController();
       const { signal } = controller.current;
+      const loaded = loadDraft(getTarget());
+      const currentDraft = loaded?.source ? loaded : undefined;
+      setDraft(currentDraft);
+      let found = false;
+      let failed = false;
       setJobs([]);
       setProgress(undefined);
       setUnreadable(0);
@@ -125,6 +142,7 @@ export const CopyJobsTab: React.FC<{ databaseId: string; containerId: string }> 
             switch (event.kind) {
               case "match":
               case "unconfirmed":
+                found = true;
                 setJobs((current) => [
                   ...current,
                   { row: event.row, unconfirmed: event.kind === "unconfirmed", busy: true },
@@ -146,11 +164,18 @@ export const CopyJobsTab: React.FC<{ databaseId: string; containerId: string }> 
         );
       } catch (err) {
         if (!signal.aborted) {
+          failed = true;
           setError(err);
         }
       } finally {
         if (!signal.aborted) {
           setScanning(false);
+          if (firstScan.current) {
+            firstScan.current = false;
+            if (!found && !failed) {
+              setAutoOpen({ draft: currentDraft });
+            }
+          }
         }
       }
     },
@@ -161,6 +186,59 @@ export const CopyJobsTab: React.FC<{ databaseId: string; containerId: string }> 
     void scan();
     return () => controller.current?.abort();
   }, [scan]);
+
+  useEffect(
+    () =>
+      useSidePanel.subscribe((state, previous) => {
+        if (previous.isOpen && !state.isOpen && copyJobPaneOpen.current) {
+          copyJobPaneOpen.current = false;
+          const loaded = loadDraft(getTarget());
+          setDraft(loaded?.source ? loaded : undefined);
+          if (paneReachedCreate.current || loaded?.copyJobId || loaded?.step === "progress") {
+            void scan();
+          }
+        }
+      }),
+    [getTarget, scan],
+  );
+
+  const openPanel = useCallback(
+    (resumeDraft?: CopyJobDraftV1) => {
+      copyJobPaneOpen.current = true;
+      paneReachedCreate.current = false;
+      useSidePanel.getState().openSidePanel(
+        t("reverseEtl.copyJobs.newCopyJob"),
+        <CreateCopyJobPanel
+          target={getTarget()}
+          accountName={userContext.databaseAccount?.name ?? ""}
+          existingRows={jobs.filter((job) => !job.unconfirmed).map((job) => job.row)}
+          draft={resumeDraft}
+          onCreateStarted={() => {
+            paneReachedCreate.current = true;
+          }}
+          onFinished={({ copyJobId, viewJob }) => {
+            if (copyJobId) {
+              if (viewJob) {
+                setSelectedId(copyJobId);
+              }
+              paneReachedCreate.current = true;
+            }
+            useSidePanel.getState().closeSidePanel();
+          }}
+        />,
+        "600px",
+      );
+    },
+    [getTarget, jobs, scan],
+  );
+  useEffect(() => {
+    if (autoOpen) {
+      setAutoOpen(undefined);
+      if (!useSidePanel.getState().isOpen && !promptOpen) {
+        openPanel(autoOpen.draft);
+      }
+    }
+  }, [autoOpen, openPanel, promptOpen]);
 
   const runOrCancel = async (row: CopyJobRow, cancelId?: string) => {
     const signal = controller.current?.signal;
@@ -254,28 +332,7 @@ export const CopyJobsTab: React.FC<{ databaseId: string; containerId: string }> 
   return (
     <CosmosFluentProvider style={{ padding: 16, overflow: "auto", height: "100%" }}>
       <Toolbar aria-label={t("reverseEtl.copyJobs.tabTitle")} style={{ gap: 8 }}>
-        <Button
-          onClick={() =>
-            useSidePanel.getState().openSidePanel(
-              t("reverseEtl.copyJobs.newCopyJob"),
-              <CreateCopyJobPanel
-                target={getTarget()}
-                accountName={userContext.databaseAccount?.name ?? ""}
-                existingRows={jobs.filter((job) => !job.unconfirmed).map((job) => job.row)}
-                onFinished={({ copyJobId, viewJob }) => {
-                  useSidePanel.getState().closeSidePanel();
-                  if (copyJobId) {
-                    if (viewJob) {
-                      setSelectedId(copyJobId);
-                    }
-                    void scan();
-                  }
-                }}
-              />,
-              "600px",
-            )
-          }
-        >
+        <Button onClick={() => (draft ? setPromptOpen(true) : openPanel())}>
           {t("reverseEtl.copyJobs.newCopyJob")}
         </Button>
         <Button
@@ -306,6 +363,35 @@ export const CopyJobsTab: React.FC<{ databaseId: string; containerId: string }> 
           </Link>
         )}
       </Toolbar>
+      <Dialog open={promptOpen} onOpenChange={(_, data) => setPromptOpen(data.open)}>
+        <DialogSurface>
+          <DialogBody>
+            <DialogTitle>{t("reverseEtl.resume.prompt")}</DialogTitle>
+            <DialogActions>
+              <Button
+                appearance="primary"
+                onClick={() => {
+                  setPromptOpen(false);
+                  openPanel(draft);
+                }}
+              >
+                {t("reverseEtl.resume.resume")}
+              </Button>
+              <Button
+                onClick={() => {
+                  discardDraft(getTarget());
+                  setDraft(undefined);
+                  setPromptOpen(false);
+                  openPanel();
+                }}
+              >
+                {t("reverseEtl.resume.startOver")}
+              </Button>
+              <Button onClick={() => setPromptOpen(false)}>{t("common.cancel")}</Button>
+            </DialogActions>
+          </DialogBody>
+        </DialogSurface>
+      </Dialog>
       {scanning && <Spinner size="small" label={progress && t("reverseEtl.copyJobs.progress", progress)} />}
       {error !== undefined && error !== null && (
         <MessageBar intent="error">
@@ -316,6 +402,34 @@ export const CopyJobsTab: React.FC<{ databaseId: string; containerId: string }> 
                 {t("reverseEtl.checks.authorize")}
               </Button>
             )}
+          </MessageBarBody>
+        </MessageBar>
+      )}
+      {draft?.source && (
+        <MessageBar>
+          <MessageBarBody>
+            {t("reverseEtl.resume.banner", {
+              item: draft.source.itemName,
+              table: draft.source.schema ? `${draft.source.schema}.${draft.source.table}` : draft.source.table,
+              step: {
+                source: t("reverseEtl.copyJobs.source"),
+                job: t("reverseEtl.create.stepJob"),
+                review: t("reverseEtl.create.stepReview"),
+                progress: t("common.create"),
+              }[draft.step],
+            })}{" "}
+            <Button size="small" onClick={() => openPanel(draft)}>
+              {t("reverseEtl.resume.resume")}
+            </Button>{" "}
+            <Button
+              size="small"
+              onClick={() => {
+                discardDraft(getTarget());
+                setDraft(undefined);
+              }}
+            >
+              {t("reverseEtl.resume.discard")}
+            </Button>
           </MessageBarBody>
         </MessageBar>
       )}

@@ -1,4 +1,16 @@
-import { Button, Dropdown, Field, Input, Link, Option, Spinner, Switch, Text } from "@fluentui/react-components";
+import {
+  Button,
+  Dropdown,
+  Field,
+  Input,
+  Link,
+  MessageBar,
+  MessageBarBody,
+  Option,
+  Spinner,
+  Switch,
+  Text,
+} from "@fluentui/react-components";
 import { CheckmarkCircle16Filled, Circle16Regular, DismissCircle16Filled } from "@fluentui/react-icons";
 import { CosmosFluentProvider } from "Explorer/Theme/ThemeUtil";
 import { t } from "Localization/t";
@@ -33,6 +45,8 @@ export interface CreateCopyJobPanelProps {
   target: ContainerTarget;
   accountName: string;
   existingRows: CopyJobRow[];
+  draft?: CopyJobDraftV1;
+  onCreateStarted?: () => void;
   onFinished: (result: { copyJobId?: string; viewJob: boolean }) => void;
 }
 
@@ -66,7 +80,7 @@ const useLookup = <T,>() => {
     try {
       const value = await request(signal);
       if (!signal.aborted) {
-        setState({ value });
+        setState({ loading: false, value });
       }
     } catch (error) {
       if (!signal.aborted) {
@@ -97,6 +111,8 @@ export const CreateCopyJobPanel: React.FC<CreateCopyJobPanelProps> = ({
   target,
   accountName,
   existingRows,
+  draft,
+  onCreateStarted,
   onFinished,
 }) => {
   const [stepIndex, setStepIndex] = useState(0);
@@ -109,14 +125,22 @@ export const CreateCopyJobPanel: React.FC<CreateCopyJobPanelProps> = ({
   const [workspace, setWorkspace] = useState<FabricWorkspace>();
   const [item, setItem] = useState<SourceItem>();
   const [table, setTable] = useState<OneLakeTable>();
-  const [displayName, setDisplayName] = useState("");
-  const [runAfterCreation, setRunAfterCreation] = useState(true);
+  const [displayName, setDisplayName] = useState(draft?.job?.displayName ?? "");
+  const [runAfterCreation, setRunAfterCreation] = useState(draft?.job?.runAfterCreation ?? true);
   const [scanDuplicate, setScanDuplicate] = useState<CopyJobRow>();
   const [statuses, setStatuses] = useState<Partial<Record<OperationStatus["id"], OperationStatus>>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const [success, setSuccess] = useState(false);
-  const [copyJobId, setCopyJobId] = useState<string>();
+  const [copyJobId, setCopyJobId] = useState(draft?.copyJobId);
+  const draftIdActive = useRef(!!draft?.source && !!draft.copyJobId);
+  const [resumeStage, setResumeStage] = useState<"workspace" | "items" | "tables" | "create">(
+    draft?.source ? "workspace" : undefined,
+  );
+  const [resumeMessage, setResumeMessage] = useState<string>();
+  const resumedCreate = useRef(false);
+  const withoutCurrentJob = (rows: CopyJobRow[]) =>
+    rows.filter((row) => row.job.id.toLowerCase() !== copyJobId?.toLowerCase());
   const createRequest = useRef<AbortController>();
   useEffect(() => () => createRequest.current?.abort(), []);
 
@@ -146,10 +170,16 @@ export const CreateCopyJobPanel: React.FC<CreateCopyJobPanelProps> = ({
   }, [checkWorkspaces]);
 
   const selectWorkspace = (next: FabricWorkspace, authorize = false) => {
+    if (draftIdActive.current && next.id.toLowerCase() !== draft.source.workspaceId.toLowerCase()) {
+      draftIdActive.current = false;
+      setCopyJobId(undefined);
+    }
     setWorkspace(next);
     setItem(undefined);
     setTable(undefined);
-    setDisplayName("");
+    if (!draft?.job) {
+      setDisplayName("");
+    }
     setScanDuplicate(undefined);
     void items.load(async (signal) =>
       listItems(authorize ? await acquireToken("fabric", true) : await acquireToken("fabric"), next.id, signal),
@@ -159,9 +189,15 @@ export const CreateCopyJobPanel: React.FC<CreateCopyJobPanelProps> = ({
     if (!workspace) {
       return;
     }
+    if (draftIdActive.current && next.id.toLowerCase() !== draft.source.itemId.toLowerCase()) {
+      draftIdActive.current = false;
+      setCopyJobId(undefined);
+    }
     setItem(next);
     setTable(undefined);
-    setDisplayName("");
+    if (!draft?.job) {
+      setDisplayName("");
+    }
     setScanDuplicate(undefined);
     void tables.load(async (signal) => {
       const token = authorize ? await acquireToken("storage", true) : await acquireToken("storage");
@@ -172,6 +208,86 @@ export const CreateCopyJobPanel: React.FC<CreateCopyJobPanelProps> = ({
     connections.load(async (signal) =>
       listConnections(authorize ? await acquireToken("fabric", true) : await acquireToken("fabric"), signal),
     );
+
+  useEffect(() => {
+    const saved = draft?.source;
+    if (!saved) {
+      return;
+    }
+    if (resumeStage === "workspace" && workspaceLookup.loading === false) {
+      const savedWorkspace = workspaces.find((ws) => ws.id.toLowerCase() === saved.workspaceId.toLowerCase());
+      if (!savedWorkspace) {
+        setResumeMessage(t("reverseEtl.resume.workspaceGone", { workspace: saved.workspaceName }));
+        setResumeStage(undefined);
+        return;
+      }
+      const result = results[savedWorkspace.id];
+      if (!result) {
+        return;
+      }
+      const reason =
+        result.error !== undefined
+          ? t("reverseEtl.create.workspaceError", { message: describeError(result.error) })
+          : result.reason && t(reasons[result.reason]);
+      if (reason) {
+        setResumeMessage(t("reverseEtl.resume.workspaceUnusable", { reason }));
+        setResumeStage(undefined);
+        return;
+      }
+      selectWorkspace(savedWorkspace);
+      setResumeStage("items");
+    } else if (resumeStage === "items" && items.loading === false) {
+      const savedItem = items.value?.find(
+        (candidate): candidate is SourceItem =>
+          candidate.id.toLowerCase() === saved.itemId.toLowerCase() &&
+          (candidate.type === "Lakehouse" || candidate.type === "Warehouse"),
+      );
+      if (!savedItem) {
+        setResumeMessage(t("reverseEtl.resume.itemGone", { item: saved.itemName }));
+        setResumeStage(undefined);
+        return;
+      }
+      selectItem(savedItem);
+      setResumeStage("tables");
+    } else if (resumeStage === "tables" && tables.loading === false) {
+      const savedTable = tables.value?.find(
+        (candidate) => (candidate.schema ?? "") === (saved.schema ?? "") && candidate.name === saved.table,
+      );
+      if (!savedTable) {
+        setResumeMessage(
+          t("reverseEtl.resume.tableGone", {
+            table: saved.schema ? `${saved.schema}.${saved.table}` : saved.table,
+            item: saved.itemName,
+          }),
+        );
+        setResumeStage(undefined);
+        return;
+      }
+      setTable(savedTable);
+      setDisplayName(draft.job?.displayName ?? `cosmos-${target.containerId}-${savedTable.name}`);
+      if (findDuplicate(withoutCurrentJob(existingRows), saved)) {
+        setResumeStage(undefined);
+      } else if (draft.copyJobId) {
+        setStepIndex(3);
+        setResumeStage("create");
+      } else {
+        setStepIndex(2);
+        setResumeStage(undefined);
+        void checkConnections();
+      }
+    }
+  }, [
+    resumeStage,
+    draft,
+    copyJobId,
+    workspaceLookup.loading,
+    workspaces,
+    results,
+    items.loading,
+    items.value,
+    tables.loading,
+    tables.value,
+  ]);
 
   const source =
     workspace && item && table
@@ -194,7 +310,9 @@ export const CreateCopyJobPanel: React.FC<CreateCopyJobPanelProps> = ({
       step,
       copyJobId: id,
     });
-  const duplicate = scanDuplicate ?? (source && findDuplicate(existingRows, source));
+  const duplicate =
+    (scanDuplicate?.job.id.toLowerCase() !== copyJobId?.toLowerCase() ? scanDuplicate : undefined) ??
+    (source && findDuplicate(withoutCurrentJob(existingRows), source));
   const duplicateMessage = duplicate && (
     <div role="alert">
       {t("reverseEtl.create.duplicate", { name: duplicate.job.displayName })}{" "}
@@ -263,7 +381,7 @@ export const CreateCopyJobPanel: React.FC<CreateCopyJobPanelProps> = ({
         if (signal.aborted) {
           return;
         }
-        const match = findDuplicate(matches, source);
+        const match = findDuplicate(withoutCurrentJob(matches), source);
         if (match) {
           setScanDuplicate(match);
           return;
@@ -273,6 +391,7 @@ export const CreateCopyJobPanel: React.FC<CreateCopyJobPanelProps> = ({
         setStatuses({});
         writeDraft("progress");
       }
+      onCreateStarted?.();
       const result = await runCreateCopyJob(
         () => acquireToken("fabric"),
         {
@@ -293,6 +412,7 @@ export const CreateCopyJobPanel: React.FC<CreateCopyJobPanelProps> = ({
         },
         (id) => {
           if (!signal.aborted) {
+            draftIdActive.current = false;
             setCopyJobId(id);
             writeDraft("progress", id);
           }
@@ -357,6 +477,8 @@ export const CreateCopyJobPanel: React.FC<CreateCopyJobPanelProps> = ({
           onOptionSelect={(_, data) => {
             const next = data.optionValue && results[data.optionValue];
             if (next && !next.reason && next.error === undefined) {
+              setResumeStage(undefined);
+              setResumeMessage(undefined);
               selectWorkspace(next.workspace);
             }
           }}
@@ -396,6 +518,8 @@ export const CreateCopyJobPanel: React.FC<CreateCopyJobPanelProps> = ({
               onOptionSelect={(_, data) => {
                 const next = sourceItems.find((i) => i.id === data.optionValue);
                 if (next) {
+                  setResumeStage(undefined);
+                  setResumeMessage(undefined);
                   selectItem(next);
                 }
               }}
@@ -422,8 +546,19 @@ export const CreateCopyJobPanel: React.FC<CreateCopyJobPanelProps> = ({
               onOptionSelect={(_, data) => {
                 const next = tables.value?.[Number(data.optionValue)];
                 if (next) {
+                  setResumeStage(undefined);
+                  setResumeMessage(undefined);
+                  if (
+                    draftIdActive.current &&
+                    ((next.schema ?? "") !== (draft.source.schema ?? "") || next.name !== draft.source.table)
+                  ) {
+                    draftIdActive.current = false;
+                    setCopyJobId(undefined);
+                  }
                   setTable(next);
-                  setDisplayName(`cosmos-${target.containerId}-${next.name}`);
+                  if (!draft?.job) {
+                    setDisplayName(`cosmos-${target.containerId}-${next.name}`);
+                  }
                   setScanDuplicate(undefined);
                 }
               }}
@@ -543,9 +678,21 @@ export const CreateCopyJobPanel: React.FC<CreateCopyJobPanelProps> = ({
   const reviewing = current.key === "review";
   const progress = current.key === "progress";
   const createLabel = runAfterCreation ? t("reverseEtl.create.createAndRun") : t("common.create");
+  useEffect(() => {
+    if (resumeStage === "create" && !resumedCreate.current) {
+      resumedCreate.current = true;
+      setResumeStage(undefined);
+      void create();
+    }
+  }, [resumeStage]);
   return (
     <CosmosFluentProvider className="panelFormWrapper">
       <div className="panelMainContent" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        {resumeMessage && (
+          <MessageBar intent="warning">
+            <MessageBarBody>{resumeMessage}</MessageBarBody>
+          </MessageBar>
+        )}
         <ol style={{ display: "flex", gap: 36, paddingLeft: 20 }}>
           {steps.map((step) => (
             <li
@@ -563,7 +710,7 @@ export const CreateCopyJobPanel: React.FC<CreateCopyJobPanelProps> = ({
         {!progress && (
           <Button
             appearance="primary"
-            disabled={!current.canContinue || busy}
+            disabled={!current.canContinue || busy || !!resumeStage}
             onClick={reviewing ? create : () => moveTo(stepIndex + 1)}
           >
             {reviewing ? createLabel : t("common.next")}

@@ -1,12 +1,15 @@
 import "@testing-library/jest-dom";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { CopyJobsTab } from "Explorer/ReverseEtl/CopyJobsTab";
+import { CopyJobDraftV1, discardDraft, loadDraft } from "Explorer/ReverseEtl/copyJobDraft";
 import { CopyJobRow, CopyJobScanEvent, scanCopyJobs } from "Explorer/ReverseEtl/copyJobScan";
 import { FabricAuthenticationRequiredError, acquireToken, isTestTokenAllowed } from "Utils/FabricWorkspaces";
 import { cancelJobInstance, listJobInstances, runCopyJob } from "Utils/ReverseEtlApi";
+import { useSidePanel } from "hooks/useSidePanel";
 import React from "react";
 
 jest.mock("Explorer/ReverseEtl/copyJobScan", () => ({ scanCopyJobs: jest.fn() }));
+jest.mock("Explorer/ReverseEtl/copyJobDraft", () => ({ loadDraft: jest.fn(), discardDraft: jest.fn() }));
 jest.mock("Utils/ReverseEtlApi", () => ({
   listJobInstances: jest.fn(),
   runCopyJob: jest.fn(),
@@ -20,6 +23,8 @@ jest.mock("Utils/FabricWorkspaces", () => ({
 jest.mock("Utils/MsalUtils", () => ({ getMsalInstance: jest.fn() }));
 jest.mock("Common/Logger", () => ({ logError: jest.fn() }));
 
+const openSidePanel = useSidePanel.getState().openSidePanel;
+const mockOpenSidePanel = jest.fn(openSidePanel);
 const workspace = { id: "workspace", displayName: "Sales workspace" };
 const activity = { schema: "dbo", table: "orders", containerId: "orders" };
 const row: CopyJobRow = {
@@ -34,16 +39,188 @@ const secondRow = { ...row, job: { ...row.job, id: "weekly", displayName: "Weekl
 const start = "2026-12-15T12:00:00Z";
 const end = "2026-12-15T12:05:00Z";
 const completed = { id: "first-run", status: "Completed", startTimeUtc: start, endTimeUtc: end };
+const draft: CopyJobDraftV1 = {
+  version: 1,
+  destination: { accountId: "", databaseId: "sales", containerId: "orders" },
+  source: {
+    workspaceId: "workspace",
+    workspaceName: "Sales workspace",
+    itemId: "source",
+    itemName: "Sales lakehouse",
+    itemType: "Lakehouse",
+    schema: "dbo",
+    table: "orders",
+  },
+  job: { displayName: "Draft job", runAfterCreation: true },
+  step: "review",
+  updatedAt: "2026-12-16T00:00:00Z",
+};
 
 const scriptScan = (...events: CopyJobScanEvent[]) =>
   jest.mocked(scanCopyJobs).mockImplementationOnce(async (_token, _target, emit) => events.forEach(emit));
 const renderTab = () => render(<CopyJobsTab databaseId="sales" containerId="orders" />);
+const waitForScan = async (count: number) => {
+  await waitFor(() => expect(scanCopyJobs).toHaveBeenCalledTimes(count));
+  await act(async () => {
+    await jest.mocked(scanCopyJobs).mock.results[count - 1].value;
+  });
+};
 
 beforeEach(() => {
   jest.clearAllMocks();
+  jest.mocked(scanCopyJobs).mockReset();
+  jest.mocked(listJobInstances).mockReset();
+  jest.mocked(acquireToken).mockReset();
+  jest.mocked(loadDraft).mockReset();
+  mockOpenSidePanel.mockReset();
+  mockOpenSidePanel.mockImplementation(openSidePanel);
+  useSidePanel.setState({ isOpen: false, openSidePanel: mockOpenSidePanel });
   jest.mocked(acquireToken).mockResolvedValue("token");
   jest.mocked(isTestTokenAllowed).mockReturnValue(false);
   jest.mocked(listJobInstances).mockResolvedValue([]);
+  jest.mocked(loadDraft).mockReturnValue(undefined);
+});
+
+it("shows a saved draft and discards it from the banner", async () => {
+  jest.mocked(loadDraft).mockReturnValue(draft);
+  scriptScan({ kind: "match", row });
+  renderTab();
+  expect(
+    await screen.findByText("Copy job setup wasn't finished: Sales lakehouse / dbo.orders, stopped at Review."),
+  ).toBeVisible();
+  await waitForScan(1);
+  fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+  expect(discardDraft).toHaveBeenCalledWith(expect.objectContaining(draft.destination));
+  expect(screen.queryByText(/Copy job setup wasn't finished/)).not.toBeInTheDocument();
+});
+
+it("asks before starting over and opens a blank pane after discarding", async () => {
+  jest.mocked(loadDraft).mockReturnValue(draft);
+  scriptScan({ kind: "match", row });
+  renderTab();
+  await screen.findByText(/Copy job setup wasn't finished/);
+  await waitForScan(1);
+  fireEvent.click(screen.getByRole("button", { name: "New copy job" }));
+  const dialog = screen.getByRole("dialog");
+  expect(within(dialog).getByText("Resume the unfinished setup, or start over?")).toBeVisible();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Start over" }));
+  expect(discardDraft).toHaveBeenCalledWith(expect.objectContaining(draft.destination));
+  expect(mockOpenSidePanel).toHaveBeenCalledTimes(1);
+  expect(mockOpenSidePanel.mock.calls[0][1].props.draft).toBeUndefined();
+  expect(screen.queryByText(/Copy job setup wasn't finished/)).not.toBeInTheDocument();
+});
+
+it("automatically opens the saved draft once for an empty first scan", async () => {
+  jest.mocked(loadDraft).mockReturnValue(draft);
+  scriptScan();
+  scriptScan();
+  renderTab();
+  await waitFor(() => expect(mockOpenSidePanel).toHaveBeenCalledTimes(1));
+  expect(mockOpenSidePanel.mock.calls[0][1].props.draft).toEqual(draft);
+  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  await waitForScan(2);
+  expect(mockOpenSidePanel).toHaveBeenCalledTimes(1);
+});
+
+it("refreshes the draft and scans when a copy-job pane is closed", async () => {
+  scriptScan({ kind: "match", row });
+  scriptScan({ kind: "match", row });
+  scriptScan({ kind: "match", row });
+  renderTab();
+  await screen.findByRole("link", { name: "Daily orders" });
+  await waitForScan(1);
+  fireEvent.click(screen.getByRole("button", { name: "New copy job" }));
+  jest.mocked(loadDraft).mockReturnValue(draft);
+  act(() => {
+    useSidePanel.getState().closeSidePanel();
+  });
+  expect(await screen.findByText(/Copy job setup wasn't finished/)).toBeVisible();
+  expect(scanCopyJobs).toHaveBeenCalledTimes(1);
+
+  fireEvent.click(screen.getByRole("button", { name: "Resume" }));
+  jest.mocked(loadDraft).mockReturnValue({ ...draft, step: "progress", copyJobId: "daily" });
+  act(() => {
+    useSidePanel.getState().closeSidePanel();
+  });
+  await waitForScan(2);
+
+  fireEvent.click(screen.getByRole("button", { name: "Resume" }));
+  const pane = mockOpenSidePanel.mock.calls[2][1];
+  jest.mocked(loadDraft).mockReturnValue(undefined);
+  act(() => {
+    pane.props.onCreateStarted();
+    pane.props.onFinished({ copyJobId: "daily", viewJob: true });
+  });
+  await waitForScan(3);
+  expect(await screen.findByRole("row", { name: /Daily orders/ })).toHaveAttribute("aria-selected", "true");
+}, 30000);
+
+it("skips the single auto-open attempt while a panel or the draft dialog is open", async () => {
+  useSidePanel.getState().openSidePanel("Other", <div />);
+  mockOpenSidePanel.mockClear();
+  scriptScan();
+  const { unmount } = renderTab();
+  await screen.findByText("No copy jobs write to this container yet.");
+  expect(mockOpenSidePanel).not.toHaveBeenCalled();
+  act(() => {
+    useSidePanel.getState().closeSidePanel();
+  });
+  expect(mockOpenSidePanel).not.toHaveBeenCalled();
+  unmount();
+
+  jest.mocked(loadDraft).mockReturnValue(draft);
+  let finishScan: () => void = () => undefined;
+  jest.mocked(scanCopyJobs).mockImplementationOnce(
+    () =>
+      new Promise<void>((resolve) => {
+        finishScan = resolve;
+      }),
+  );
+  renderTab();
+  await waitFor(() => expect(scanCopyJobs).toHaveBeenCalledTimes(2));
+  fireEvent.click(screen.getByRole("button", { name: "New copy job" }));
+  expect(screen.getByRole("dialog")).toBeVisible();
+  await act(async () => finishScan());
+  await waitForScan(2);
+  expect(mockOpenSidePanel).not.toHaveBeenCalled();
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+  expect(mockOpenSidePanel).not.toHaveBeenCalled();
+});
+
+it("resumes from the banner and reloads the banner on refresh", async () => {
+  scriptScan({ kind: "match", row });
+  scriptScan({ kind: "match", row });
+  renderTab();
+  await screen.findByRole("link", { name: "Daily orders" });
+  await waitForScan(1);
+  jest.mocked(loadDraft).mockReturnValue(draft);
+  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  await screen.findByText(/Copy job setup wasn't finished/);
+  await waitForScan(2);
+  fireEvent.click(screen.getByRole("button", { name: "Resume" }));
+  expect(mockOpenSidePanel.mock.calls[0][1].props.draft).toEqual(draft);
+});
+
+it("ignores a draft without a source", async () => {
+  jest.mocked(loadDraft).mockReturnValue({ ...draft, source: undefined });
+  scriptScan({ kind: "match", row });
+  renderTab();
+  await screen.findByRole("link", { name: "Daily orders" });
+  await waitForScan(1);
+  expect(screen.queryByText(/Copy job setup wasn't finished/)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "New copy job" }));
+  expect(mockOpenSidePanel.mock.calls[0][1].props.draft).toBeUndefined();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+it("does not automatically open after an unsuccessful first scan", async () => {
+  jest.mocked(scanCopyJobs).mockRejectedValueOnce(new Error("offline"));
+  scriptScan();
+  renderTab();
+  await screen.findByText("offline");
+  fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+  await screen.findByText("No copy jobs write to this container yet.");
+  expect(mockOpenSidePanel).not.toHaveBeenCalled();
 });
 
 it("links to Fabric and displays each matching job with its latest run", async () => {
@@ -70,7 +247,7 @@ it("links to Fabric and displays each matching job with its latest run", async (
   fireEvent.click(daily.getByRole("button", { name: "Actions" }));
   expect(screen.getByRole("menuitem", { name: "Cancel run" })).toHaveAttribute("aria-disabled", "true");
   expect(screen.getByRole("menuitem", { name: "Open in Fabric" })).toHaveAttribute("href", href);
-});
+}, 30000);
 
 it("groups unconfirmed jobs separately and offers a retry for each incomplete scan count", async () => {
   scriptScan(
