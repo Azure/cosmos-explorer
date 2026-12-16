@@ -396,17 +396,17 @@ Run decisions:
 Order: WI-1, then WI-2 to WI-5 in parallel (new files, no UI strings), then WI-6 to WI-9 in sequence (they share
 `Resources.json`). New files are added to `tsconfig.strict.json` by the leader at commit time.
 
-| WI  | Goal                                                                             | Depends on | Model | Status      |
-| --- | -------------------------------------------------------------------------------- | ---------- | ----- | ----------- |
-| 1   | Low-level API helpers the other items need (Fabric, OneLake, ARM)                | none       | astra | Done        |
-| 2   | Scan: find every copy job that writes to the container                           | 1          | astra | Done        |
-| 3   | Eligibility: say up front why a workspace can't be used                          | 1          | astra | Done        |
-| 4   | Draft store: keep an unfinished setup in this browser so it can be resumed       | none       | terra | Done        |
-| 5   | Create flow: run the five create operations, each checking state before acting   | 1          | astra | Done        |
-| 6   | Management tab: the "OneLake copy jobs" tab and its context menu entry           | 2          | astra | Done        |
-| 7   | Create pane: the Source, Job, Review and Create steps                            | 3, 4, 5, 6 | astra | Done        |
-| 8   | Resume: banner, "resume or start over", auto-open, re-checking a resumed draft   | 4, 6, 7    | terra | Done        |
-| 9   | Delete: delete a job, optionally cleaning up its connection and container access | 1, 2, 6    | astra | Not started |
+| WI  | Goal                                                                             | Depends on | Model | Status |
+| --- | -------------------------------------------------------------------------------- | ---------- | ----- | ------ |
+| 1   | Low-level API helpers the other items need (Fabric, OneLake, ARM)                | none       | astra | Done   |
+| 2   | Scan: find every copy job that writes to the container                           | 1          | astra | Done   |
+| 3   | Eligibility: say up front why a workspace can't be used                          | 1          | astra | Done   |
+| 4   | Draft store: keep an unfinished setup in this browser so it can be resumed       | none       | terra | Done   |
+| 5   | Create flow: run the five create operations, each checking state before acting   | 1          | astra | Done   |
+| 6   | Management tab: the "OneLake copy jobs" tab and its context menu entry           | 2          | astra | Done   |
+| 7   | Create pane: the Source, Job, Review and Create steps                            | 3, 4, 5, 6 | astra | Done   |
+| 8   | Resume: banner, "resume or start over", auto-open, re-checking a resumed draft   | 4, 6, 7    | terra | Done   |
+| 9   | Delete: delete a job, optionally cleaning up its connection and container access | 1, 2, 6    | astra | Done   |
 
 ### WI-1 API additions (astra)
 
@@ -699,3 +699,13 @@ Goal: the row's Delete action (section 3.4). Scope:
   role assignments on the account; WI-1 `removeContainerAccess`).
 - A warning that only copy jobs are checked; the workspace identity itself is never deleted.
 - Strings (D9).
+
+> **WI-9 done (2026-12-16), commit `ec75d7ee` (format: `5a530355`):** Delete row action and
+> `DeleteCopyJobDialog` as specified; `readWorkspaceCopyJobs` in `copyJobScan.ts` (scan unchanged). Decisions: the
+> cleanup checks read every copy job in the deleted job's workspace, and offer no option if any definition can't be
+> read (leader, 90%); focus returns to Refresh after a delete (agent, accepted by the leader: the trigger row is
+> gone). Advisor review (claude-opus-5.5, 75%, then 85% after rework): "another job writes to this container" is
+> decided from destinations only, via the new `CopyJobContentSummary.destinationContainers`, so file or query
+> sources are counted. Remaining risks: connections are tenant-wide but only this workspace's jobs are checked
+> (accepted in section 3.4); activities are read only from the top-level `activities`. Tests: 7 dialog, 2 scan,
+> 1 tab, 1 parser.
