@@ -396,17 +396,17 @@ Run decisions:
 Order: WI-1, then WI-2 to WI-5 in parallel (new files, no UI strings), then WI-6 to WI-9 in sequence (they share
 `Resources.json`). New files are added to `tsconfig.strict.json` by the leader at commit time.
 
-| WI  | Goal                                                                             | Depends on | Model | Status                 |
-| --- | -------------------------------------------------------------------------------- | ---------- | ----- | ---------------------- |
-| 1   | Low-level API helpers the other items need (Fabric, OneLake, ARM)                | none       | astra | Done                   |
-| 2   | Scan: find every copy job that writes to the container                           | 1          | astra | Done                   |
-| 3   | Eligibility: say up front why a workspace can't be used                          | 1          | astra | Done                   |
-| 4   | Draft store: keep an unfinished setup in this browser so it can be resumed       | none       | terra | Done                   |
-| 5   | Create flow: run the five create operations, each checking state before acting   | 1          | astra | Done                   |
-| 6   | Management tab: the "OneLake copy jobs" tab and its context menu entry           | 2          | astra | Done                   |
-| 7   | Create pane: the Source, Job, Review and Create steps                            | 3, 4, 5, 6 | astra | Done                   |
-| 8   | Resume: banner, "resume or start over", auto-open, re-checking a resumed draft   | 4, 6, 7    | terra | Implemented, in review |
-| 9   | Delete: delete a job, optionally cleaning up its connection and container access | 1, 2, 6    | astra | Not started            |
+| WI  | Goal                                                                             | Depends on | Model | Status      |
+| --- | -------------------------------------------------------------------------------- | ---------- | ----- | ----------- |
+| 1   | Low-level API helpers the other items need (Fabric, OneLake, ARM)                | none       | astra | Done        |
+| 2   | Scan: find every copy job that writes to the container                           | 1          | astra | Done        |
+| 3   | Eligibility: say up front why a workspace can't be used                          | 1          | astra | Done        |
+| 4   | Draft store: keep an unfinished setup in this browser so it can be resumed       | none       | terra | Done        |
+| 5   | Create flow: run the five create operations, each checking state before acting   | 1          | astra | Done        |
+| 6   | Management tab: the "OneLake copy jobs" tab and its context menu entry           | 2          | astra | Done        |
+| 7   | Create pane: the Source, Job, Review and Create steps                            | 3, 4, 5, 6 | astra | Done        |
+| 8   | Resume: banner, "resume or start over", auto-open, re-checking a resumed draft   | 4, 6, 7    | terra | Done        |
+| 9   | Delete: delete a job, optionally cleaning up its connection and container access | 1, 2, 6    | astra | Not started |
 
 ### WI-1 API additions (astra)
 
@@ -676,6 +676,18 @@ Goal: recover an interrupted setup (section 5.5). Scope:
   re-runs the create flow when the copy job was already created (leader, 85%: the user already confirmed on
   Review).
 - Strings (D9).
+
+> **WI-8 done (2026-12-16), commit `57ed2b66` (format: `a99f0e51`):** banner, resume-or-start-over prompt,
+> one-time auto-open when the first scan finds nothing, and resume checks as specified. Decisions: duplicate checks
+> ignore the draft's own copy job (leader, 95%); resuming a draft that has a copy job ID re-runs the create flow
+> without asking again (leader, 85%). Advisor review (claude-opus-5.5, 80%, then 85% after rework): the draft's copy
+> job ID is kept only while the selection still matches the draft's source; the tab re-reads the draft and
+> rescans when the side panel closes (its X doesn't call `onFinished`); auto-open is skipped when a panel or the
+> prompt is open. Tests were fixed to pass in one combined run (mock isolation, awaited scripts, longer timeouts
+> for the slow UI walkthroughs; no assertion removed). Lint: three `react-hooks/exhaustive-deps` warnings in
+> `CopyJobsTab.tsx` and `CreateCopyJobPanel.tsx` (intentional run-once effects), no errors. Tests: 13 added across
+> `CopyJobsTab.test.tsx` and `CreateCopyJobPanel.test.tsx`, plus 1 for the self-duplicate case and 3 for the review
+> fixes.
 
 ### WI-9 Delete (astra)
 
