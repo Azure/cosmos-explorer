@@ -709,3 +709,4 @@ Goal: the row's Delete action (section 3.4). Scope:
 > sources are counted. Remaining risks: connections are tenant-wide but only this workspace's jobs are checked
 > (accepted in section 3.4); activities are read only from the top-level `activities`. Tests: 7 dialog, 2 scan,
 > 1 tab, 1 parser.
+> Follow-up commit `76e2326a`: one slow tab test given the shared 30 s walkthrough timeout after it timed out under full-suite load (no assertion changed).
