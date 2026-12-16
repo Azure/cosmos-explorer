@@ -193,7 +193,12 @@ describe("connections", () => {
   it("returns the caller's role from the top level of each connection", async () => {
     const connection = { id: itemId, connectionDetails: { type: "CosmosDB" } };
     fetchMock.mockResolvedValue(
-      response({ value: [{ ...connection, myRole: "Owner" }, { ...connection, id: otherId, myRole: 1 }] }),
+      response({
+        value: [
+          { ...connection, myRole: "Owner" },
+          { ...connection, id: otherId, myRole: 1 },
+        ],
+      }),
     );
     const connections = await listConnections("token", signal);
     expect(connections.map(({ myRole }) => myRole)).toEqual(["Owner", undefined]);
