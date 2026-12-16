@@ -63,7 +63,8 @@ it("reports confirmed and unconfirmed destinations, using the first matching act
   jest.mocked(listItems).mockResolvedValue([sourceItem, ...jobs]);
   const otherAccount = { ...connection, id: "b2", path: "other.documents.azure.com" };
   jest.mocked(listConnections).mockResolvedValue([connection, otherAccount]);
-  jest.mocked(getCopyJobDefinition)
+  jest
+    .mocked(getCopyJobDefinition)
     .mockResolvedValueOnce(definition("A1"))
     .mockResolvedValueOnce(definition("B2"))
     .mockResolvedValueOnce(definition("C3", "orders", "db", "COSMOSDB", "other-workspace"))
@@ -111,7 +112,8 @@ it("continues after unreadable jobs and workspace failures, counting each comple
   const jobs = ["pending", "forbidden", "missing part", "invalid JSON"].map(job);
   jest.mocked(listFabricWorkspaces).mockResolvedValue([inaccessible, workspace]);
   jest.mocked(listItems).mockRejectedValueOnce(error).mockResolvedValueOnce(jobs);
-  jest.mocked(getCopyJobDefinition)
+  jest
+    .mocked(getCopyJobDefinition)
     .mockRejectedValueOnce(new DefinitionPendingError())
     .mockRejectedValueOnce(error)
     .mockResolvedValueOnce([{ path: ".platform", content: "{}" }])
@@ -141,10 +143,12 @@ it("stops every worker on an authentication error", async () => {
   const error = new FabricAuthenticationRequiredError();
   const workspaces = [workspace, { ...workspace, id: "second" }, { ...workspace, id: "queued" }];
   jest.mocked(listFabricWorkspaces).mockResolvedValue(workspaces);
-  jest.mocked(listItems)
+  jest
+    .mocked(listItems)
     .mockResolvedValueOnce([job("first")])
-    .mockImplementationOnce((_token, _id, signal) =>
-      new Promise((resolve) => signal.addEventListener("abort", () => resolve([job("second")]))),
+    .mockImplementationOnce(
+      (_token, _id, signal) =>
+        new Promise((resolve) => signal.addEventListener("abort", () => resolve([job("second")]))),
     );
   jest.mocked(getCopyJobDefinition).mockRejectedValue(error);
   const events: CopyJobScanEvent[] = [];
