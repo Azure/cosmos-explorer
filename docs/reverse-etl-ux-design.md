@@ -364,6 +364,15 @@ Run decisions:
 - **D4 (pending operator test):** does Fabric reject a second connection with the same name, and with which error
   code? Until answered, the connection-name suffix part of WI-5 is parked.
 - **D5 (pending operator decision):** description written on copy jobs Data Explorer creates (visible in Fabric).
+- **D6 (operator, 2026-12-16):** the whole feature stays behind the `enableReverseEtl` feature flag, like the API
+  checks pane: no entry point, tab or pane is reachable without it.
+- **D7 (operator, 2026-12-16):** WI-6 strings approved: tab title "OneLake copy jobs"; "Checking workspaces:
+  {{scanned}} of {{total}}"; "No copy jobs write to this container yet."; last run "{{status}} · {{start}} –
+  {{end}}" or "Never run"; unconfirmed group "You don't have access to the connection these copy jobs use, so the
+  destination account can't be confirmed."; "{{count}} copy jobs couldn't be checked." and "{{count}} workspaces
+  couldn't be checked." with Retry; `reverseEtl.title` becomes "Reverse ETL API checks".
+- **D8 (operator, 2026-12-16):** Fabric links: copy job `https://app.fabric.microsoft.com/groups/{workspaceId}/copyjobs/{itemId}`,
+  Manage connections `https://app.fabric.microsoft.com/groups/me/gateways`; MSIT host `https://msit.powerbi.com`.
 
 Order: WI-1, then WI-2 to WI-5 in parallel (new files, no UI strings), then WI-6 to WI-9 in sequence (they share
 `Resources.json`). New files are added to `tsconfig.strict.json` by the leader at commit time.
