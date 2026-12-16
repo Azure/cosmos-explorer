@@ -10,6 +10,7 @@ export enum AppStateComponentNames {
   MostRecentActivity = "MostRecentActivity",
   DataExplorerAction = "DataExplorerAction",
   SelectedRegionalEndpoint = "SelectedRegionalEndpoint",
+  ReverseEtlCopyJobDraft = "ReverseEtlCopyJobDraft",
 }
 
 // Subcomponent for DataExplorerAction
