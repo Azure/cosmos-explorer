@@ -173,16 +173,12 @@ describe("resuming a draft", () => {
     ]);
   });
 
-  it(
-    "reports an unavailable workspace and clears the message on selection",
-    async () => {
-      await showPanel([], { ...draft, source: { ...draft.source, workspaceId: "gone", workspaceName: "Old" } });
-      expect(await screen.findByText("The workspace Old is no longer available.")).toBeVisible();
-      await pick("Workspace", workspace.displayName);
-      expect(screen.queryByText("The workspace Old is no longer available.")).not.toBeInTheDocument();
-    },
-    60000,
-  );
+  it("reports an unavailable workspace and clears the message on selection", async () => {
+    await showPanel([], { ...draft, source: { ...draft.source, workspaceId: "gone", workspaceName: "Old" } });
+    expect(await screen.findByText("The workspace Old is no longer available.")).toBeVisible();
+    await pick("Workspace", workspace.displayName);
+    expect(screen.queryByText("The workspace Old is no longer available.")).not.toBeInTheDocument();
+  }, 60000);
 
   it("reports an ineligible workspace using the picker reason", async () => {
     scriptEligibility({ ...eligible, reason: "viewer" });
