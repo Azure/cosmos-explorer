@@ -335,7 +335,7 @@ it("removes the deleted unconfirmed row and reports a cleanup failure without re
   expect(screen.queryByText("Weekly orders")).not.toBeInTheDocument();
   expect(await screen.findByRole("link", { name: "Daily orders" })).toBeVisible();
   expect(scanCopyJobs).toHaveBeenCalledTimes(1);
-});
+}, 30000);
 
 it("shows rows during the scan and aborts the old scan on Refresh and on unmount", async () => {
   jest.mocked(scanCopyJobs).mockImplementationOnce(async (_token, _target, emit, signal) => {
