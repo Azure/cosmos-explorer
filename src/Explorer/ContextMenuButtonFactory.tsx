@@ -8,6 +8,7 @@ import {
 } from "Explorer/Panes/AddGlobalSecondaryIndexPanel/AddGlobalSecondaryIndexPanel";
 import { useDatabases } from "Explorer/useDatabases";
 import { ReverseEtlPanel } from "Explorer/Panes/ReverseEtlPanel";
+import { openReverseEtlCopyJobsTab } from "Explorer/Tabs/ReverseEtlCopyJobsTab";
 import { isReverseEtlSupported } from "Utils/FabricWorkspaces";
 import { Keys, t } from "Localization";
 import { isFabric, isFabricNative, openRestoreContainerDialog } from "Platform/Fabric/FabricUtil";
@@ -171,6 +172,10 @@ export const createCollectionContextMenuButton = (
   }
 
   if ((userContext.features.enableReverseEtl || extractFeatures().enableReverseEtl) && isReverseEtlSupported()) {
+    items.push({
+      label: t("reverseEtl.copyJobs.menuLabel"),
+      onClick: () => openReverseEtlCopyJobsTab(selectedCollection),
+    });
     items.push({
       label: t("reverseEtl.title"),
       onClick: (lastFocusedElement?: React.RefObject<HTMLElement>) => {

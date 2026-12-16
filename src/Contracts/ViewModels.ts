@@ -398,6 +398,7 @@ export enum CollectionTabKind {
   CollectionSettingsV2 = 20,
   DatabaseSettingsV2 = 21,
   SchemaAnalyzer = 22,
+  ReverseEtlCopyJobs = 23,
 }
 
 export enum TerminalKind {

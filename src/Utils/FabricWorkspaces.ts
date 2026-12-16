@@ -8,14 +8,16 @@ import { getMsalInstance } from "Utils/MsalUtils";
 export type FabricEnvironment = "prod" | "msit";
 
 // MSIT is Microsoft's internal Fabric ring; it accepts the same token audiences as production.
-const fabricEndpoints: Record<FabricEnvironment, { api: string; oneLake: string }> = {
+const fabricEndpoints: Record<FabricEnvironment, { api: string; oneLake: string; portal: string }> = {
   prod: {
     api: "https://api.fabric.microsoft.com/v1",
     oneLake: "https://onelake.table.fabric.microsoft.com/delta",
+    portal: "https://app.fabric.microsoft.com",
   },
   msit: {
     api: "https://msitapi.fabric.microsoft.com/v1",
     oneLake: "https://msit-onelake.table.fabric.microsoft.com/delta",
+    portal: "https://msit.powerbi.com",
   },
 };
 
@@ -101,7 +103,8 @@ export const setFabricEnvironment = (environment: FabricEnvironment): void => {
   selectedEnvironment = environment;
 };
 
-export const getFabricEndpoints = (): { api: string; oneLake: string } => fabricEndpoints[getFabricEnvironment()];
+export const getFabricEndpoints = (): { api: string; oneLake: string; portal: string } =>
+  fabricEndpoints[getFabricEnvironment()];
 
 export type WorkspaceRole = "Admin" | "Member" | "Contributor" | "Viewer";
 

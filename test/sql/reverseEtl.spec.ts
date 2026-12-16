@@ -99,10 +99,10 @@ test("opens, fetches, and closes Reverse ETL from the container menu", async ({ 
   await containerNode.hover();
   const menuButton = containerNode.getByRole("button", { name: "More options", exact: true });
   await menuButton.click();
-  await explorer.getByRole("menuitem", { name: "Reverse ETL", exact: true }).click();
+  await explorer.getByRole("menuitem", { name: "Reverse ETL API checks", exact: true }).click();
 
-  const pane = explorer.getByRole("dialog", { name: "Reverse ETL", exact: true });
-  const heading = pane.getByRole("heading", { name: "Reverse ETL", exact: true });
+  const pane = explorer.getByRole("dialog", { name: "Reverse ETL API checks", exact: true });
+  const heading = pane.getByRole("heading", { name: "Reverse ETL API checks", exact: true });
   await expect(heading).toBeVisible();
   await expect(pane.getByText(`Destination: ${databaseId} / ${containerId}`)).toBeVisible();
   const listWorkspaces = pane.getByRole("button", { name: "List workspaces", exact: true });
@@ -119,7 +119,8 @@ test("does not show Reverse ETL without the feature flag", async ({ page }) => {
   const { explorer, containerNode } = await openExplorer(page, false);
   await containerNode.click({ button: "right" });
   await expect(explorer.getByRole("menu").getByRole("menuitem", { name: "New SQL Query", exact: true })).toBeVisible();
-  await expect(explorer.getByRole("menuitem", { name: "Reverse ETL", exact: true })).toHaveCount(0);
+  await expect(explorer.getByRole("menuitem", { name: "Reverse ETL API checks", exact: true })).toHaveCount(0);
+  await expect(explorer.getByRole("menuitem", { name: "Copy data from Fabric OneLake", exact: true })).toHaveCount(0);
 });
 
 test("selects a workspace from the dropdown inside the side panel, using the MSIT environment", async ({ page }) => {
@@ -142,8 +143,8 @@ test("selects a workspace from the dropdown inside the side panel, using the MSI
 
   await containerNode.hover();
   await containerNode.getByRole("button", { name: "More options", exact: true }).click();
-  await explorer.getByRole("menuitem", { name: "Reverse ETL", exact: true }).click();
-  const pane = explorer.getByRole("dialog", { name: "Reverse ETL", exact: true });
+  await explorer.getByRole("menuitem", { name: "Reverse ETL API checks", exact: true }).click();
+  const pane = explorer.getByRole("dialog", { name: "Reverse ETL API checks", exact: true });
   await expect(pane.getByRole("radio", { name: /MSIT/ })).toBeChecked();
   await pane.getByLabel("Fabric API token").fill(fakeToken);
   await pane.getByRole("button", { name: "Use token" }).first().click();
@@ -155,5 +156,5 @@ test("selects a workspace from the dropdown inside the side panel, using the MSI
   await explorer.getByRole("option", { name: "Finance" }).click();
   await expect(workspace).toHaveText("Finance");
   await expect(pane.getByRole("button", { name: "List items", exact: true })).toBeEnabled();
-  await expect(pane.getByRole("heading", { name: "Reverse ETL", exact: true })).toBeVisible();
+  await expect(pane.getByRole("heading", { name: "Reverse ETL API checks", exact: true })).toBeVisible();
 });
