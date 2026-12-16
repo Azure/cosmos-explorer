@@ -67,6 +67,8 @@
     "./src/Explorer/ReverseEtl/createCopyJobFlow.ts",
     "./src/Explorer/ReverseEtl/createCopyJobFlow.test.ts",
     "./src/Explorer/ReverseEtl/types.ts",
+    "./src/Explorer/ReverseEtl/workspaceEligibility.ts",
+    "./src/Explorer/ReverseEtl/workspaceEligibility.test.ts",
     "./src/Explorer/Tables/Constants.ts",
     "./src/Explorer/Tables/CqlUtilities.test.ts",
     "./src/Explorer/Tables/CqlUtilities.ts",
