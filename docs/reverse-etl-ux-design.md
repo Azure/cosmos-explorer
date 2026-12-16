@@ -396,6 +396,18 @@ Run decisions:
 Order: WI-1, then WI-2 to WI-5 in parallel (new files, no UI strings), then WI-6 to WI-9 in sequence (they share
 `Resources.json`). New files are added to `tsconfig.strict.json` by the leader at commit time.
 
+| WI  | Goal                                                                             | Depends on | Model | Status                 |
+| --- | -------------------------------------------------------------------------------- | ---------- | ----- | ---------------------- |
+| 1   | Low-level API helpers the other items need (Fabric, OneLake, ARM)                | none       | astra | Done                   |
+| 2   | Scan: find every copy job that writes to the container                           | 1          | astra | Done                   |
+| 3   | Eligibility: say up front why a workspace can't be used                          | 1          | astra | Done                   |
+| 4   | Draft store: keep an unfinished setup in this browser so it can be resumed       | none       | terra | Done                   |
+| 5   | Create flow: run the five create operations, each checking state before acting   | 1          | astra | Done                   |
+| 6   | Management tab: the "OneLake copy jobs" tab and its context menu entry           | 2          | astra | Done                   |
+| 7   | Create pane: the Source, Job, Review and Create steps                            | 3, 4, 5, 6 | astra | Done                   |
+| 8   | Resume: banner, "resume or start over", auto-open, re-checking a resumed draft   | 4, 6, 7    | terra | Implemented, in review |
+| 9   | Delete: delete a job, optionally cleaning up its connection and container access | 1, 2, 6    | astra | Not started            |
+
 ### WI-1 API additions (astra)
 
 Files: `src/Utils/FabricWorkspaces.ts`, `src/Utils/ReverseEtlApi.ts`, `src/Utils/ReverseEtlCosmosAccess.ts` and
@@ -603,9 +615,19 @@ export const runCreateCopyJob = (
 > advisor: right after Run, Fabric may not list the new run yet, so a very fast resume could start a second run.
 > Tests: 10 in `createCopyJobFlow.test.ts`.
 
-### WI-6 Management tab, WI-7 Create pane, WI-8 Resume, WI-9 Delete
+### WI-6 Management tab (astra)
 
-As in sections 3 to 5; interfaces are given in their prompts. Strings in `Resources.json`.
+Goal: the entry point and the list of copy jobs (section 3). Scope:
+
+- Context menu entry "Copy data from Fabric OneLake", inside the existing `enableReverseEtl` block (D6); the API
+  checks entry is renamed "Reverse ETL API checks" (D2).
+- A per-container "OneLake copy jobs" tab (new `CollectionTabKind`), opened or re-activated from the menu.
+- A table filled from the WI-2 scan as workspaces are checked: Name (link to Fabric), Workspace, Source, Connection,
+  Last run; the "Destination account can't be confirmed" group; the unreadable and failed-workspace notes with
+  Retry.
+- Toolbar: New copy job (wired in WI-7), Refresh, Manage connections (D8), Set test tokens in dev builds (D1).
+- Row actions: Run now and Cancel run (each re-reads only that row; no polling), Open in Fabric. Delete is WI-9.
+- Strings (D7); E2E spec labels updated for the rename.
 
 > **Done (2026-12-16), commit `984e33b3`:** container menu entry "Copy data from Fabric OneLake" (inside the
 > existing `enableReverseEtl` block, D6) opens or re-activates a per-container "OneLake copy jobs" tab
@@ -618,6 +640,18 @@ As in sections 3 to 5; interfaces are given in their prompts. Strings in `Resour
 > (claude-opus-5.5): approved, 85%; noted risks: every row reads its full run history at once, Fabric may lag
 > after Run now/Cancel (no polling by design), no tests for Run/Cancel errors. Tests: 5 in `CopyJobsTab.test.tsx`.
 
+### WI-7 Create pane (astra)
+
+Goal: the create flow's UI (section 4), on top of WI-3 to WI-6. Scope:
+
+- A side pane opened by New copy job, one step at a time: Source, Job, Review, Create, with Previous and Cancel.
+- Source: every workspace listed, ineligible ones disabled with the WI-3 reason; then item and table pickers; a
+  duplicate (WI-2 rows) blocks Next.
+- Job: name prefilled and checked against the workspace's items; Run after creation (on by default).
+- Review: the changes that will be made (identity, container access, connection); the single confirmation (D9).
+- Create: re-checks duplicates in the selected workspace (D10), runs the WI-5 flow with the D5 description, shows
+  each operation's status, Retry on failure, View job on success. Drafts (WI-4) are saved at each step.
+
 > **WI-7 done (2026-12-16), commit `1dd05999` (format: `e7212f9c`):** `CreateCopyJobPanel` with Source, Job,
 > Review and Create steps as specified; New copy job enabled in the tab; View job highlights the row until
 > Refresh; D5 description; D10 rescan of the selected workspace (`scanCopyJobs` optional `workspaceId`); shared
@@ -629,3 +663,27 @@ As in sections 3 to 5; interfaces are given in their prompts. Strings in `Resour
 > risks: the name check is case-sensitive (a case-only clash surfaces at Create as the name-conflict error), Retry
 > skips the D10 rescan, Review's identity lines come from the eligibility loaded when the pane opened. Tests: 6 in
 > `CreateCopyJobPanel.test.tsx`, 1 each in `copyJobScan.test.ts` and `workspaceEligibility.test.ts`.
+
+### WI-8 Resume (terra)
+
+Goal: recover an interrupted setup (section 5.5). Scope:
+
+- Tab: a banner for this container's unfinished draft, with Resume and Discard.
+- New copy job while a draft exists asks "Resume the unfinished setup, or start over?".
+- When the tab's first scan finds no copy jobs, the pane opens by itself, on the draft if there is one.
+- Resuming re-checks the draft: the workspace is still listed and usable, the item and table still exist, no
+  duplicate. It goes back to Source with a message for the first check that fails; otherwise it opens on Review, or
+  re-runs the create flow when the copy job was already created (leader, 85%: the user already confirmed on
+  Review).
+- Strings (D9).
+
+### WI-9 Delete (astra)
+
+Goal: the row's Delete action (section 3.4). Scope:
+
+- A confirmation dialog that always deletes the Fabric copy job.
+- Unchecked options, each shown only when no other copy job needs it and the user has the permission: delete the
+  connection (connection Owner), and remove the workspace identity's container-level role assignment (can delete
+  role assignments on the account; WI-1 `removeContainerAccess`).
+- A warning that only copy jobs are checked; the workspace identity itself is never deleted.
+- Strings (D9).
