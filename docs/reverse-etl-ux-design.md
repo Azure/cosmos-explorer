@@ -221,9 +221,8 @@ Create Copy Job accepts the definition in the same request
 existing without a definition, so there is no "setup incomplete" job to finish. The only job state left unfinished
 is "created, never run", which the row shows as **Never run** with Run now.
 
-Being verified with the API checks pane: "Create test copy job with definition" creates the job in one request and
-reads back the stored definition. If Fabric ignores a definition sent on create, fall back to create, then Update
-Definition, and add back a **Setup incomplete** row state with a **Finish setup** action.
+Verified 2026-12-16 with the API checks pane: "Create test copy job with definition" created the job in one request,
+and Get Copy Job Definition returned the source table and destination container that were sent.
 
 ### 5.3 Reconcile, don't replay
 
@@ -316,7 +315,7 @@ aren't localized, and its tests are only quick smoke tests.
 
 | #   | Decision                                                                                                                               |
 | --- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Create the copy job with its definition in one request; pending verification with the API checks pane (5.2).                           |
+| 1   | Create the copy job with its definition in one request; verified with the API checks pane (5.2).                                       |
 | 2   | The tab lists every copy job writing to this container, including jobs created in Fabric (3.1).                                        |
 | 3   | Scan all workspaces the user can access, in parallel, cached for the session (3.1).                                                    |
 | 4   | One local draft per container, discarded after 7 days (5.4).                                                                           |
@@ -345,7 +344,6 @@ aren't localized, and its tests are only quick smoke tests.
   ([considerations and limitations](https://learn.microsoft.com/fabric/security/workspace-identity-authenticate#considerations-and-limitations)).
   Ask the Data Factory team to confirm copy jobs are a supported scenario, not just one that works today, and to add
   them to that list, so customer issues can be escalated and the docs can be linked from the UI.
-- Does Fabric ignore or honor a definition sent with Create Copy Job (5.2)? Check with the API checks pane.
 - Does Fabric require connection names to be unique (3.5)? Check with the API checks pane.
 - Scan cost with many workspaces and copy jobs (3.1): measure on a large tenant.
 - Which identity reads the source for runs no user starts (scheduling phase).
