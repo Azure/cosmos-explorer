@@ -51,7 +51,9 @@ const row: CopyJobRow = {
 const onFinished = jest.fn();
 const showPanel = async (existingRows: CopyJobRow[] = []) =>
   act(async () => {
-    render(<CreateCopyJobPanel target={target} accountName="acct" existingRows={existingRows} onFinished={onFinished} />);
+    render(
+      <CreateCopyJobPanel target={target} accountName="acct" existingRows={existingRows} onFinished={onFinished} />,
+    );
   });
 const button = (name: string) => screen.getByText(name, { selector: "button" });
 const click = (name: string) =>
@@ -236,7 +238,8 @@ it("saves the created ID, reports operation outcomes and discards the draft on s
 });
 
 it("keeps the draft on failure and retries the flow with the ID already received", async () => {
-  jest.mocked(runCreateCopyJob)
+  jest
+    .mocked(runCreateCopyJob)
     .mockImplementationOnce(async (_token, _input, status, haveId) => {
       haveId("partial");
       const error = new FabricAuthenticationRequiredError();

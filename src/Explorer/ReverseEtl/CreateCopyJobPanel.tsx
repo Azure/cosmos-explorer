@@ -371,7 +371,11 @@ export const CreateCopyJobPanel: React.FC<CreateCopyJobPanelProps> = ({
               <Option key={ws.id} value={ws.id} text={ws.displayName} disabled={!result || !!reason}>
                 <div>
                   {ws.displayName}
-                  {reason && <Text block size={200}>{reason}</Text>}
+                  {reason && (
+                    <Text block size={200}>
+                      {reason}
+                    </Text>
+                  )}
                 </div>
                 {!result && <Spinner size="extra-tiny" />}
               </Option>
@@ -396,7 +400,11 @@ export const CreateCopyJobPanel: React.FC<CreateCopyJobPanelProps> = ({
                 }
               }}
             >
-              {sourceItems.map((i) => <Option key={i.id} value={i.id}>{i.displayName}</Option>)}
+              {sourceItems.map((i) => (
+                <Option key={i.id} value={i.id}>
+                  {i.displayName}
+                </Option>
+              ))}
             </Dropdown>
           </Field>
           {items.loading && <Spinner size="tiny" />}
@@ -420,7 +428,11 @@ export const CreateCopyJobPanel: React.FC<CreateCopyJobPanelProps> = ({
                 }
               }}
             >
-              {tables.value?.map((row, i) => <Option key={i} value={String(i)}>{tableName(row)}</Option>)}
+              {tables.value?.map((row, i) => (
+                <Option key={i} value={String(i)}>
+                  {tableName(row)}
+                </Option>
+              ))}
             </Dropdown>
           </Field>
           {tables.loading && <Spinner size="tiny" />}
@@ -459,9 +471,16 @@ export const CreateCopyJobPanel: React.FC<CreateCopyJobPanelProps> = ({
         <h3>{t("reverseEtl.create.changes")}</h3>
         {connections.loading && <Spinner size="tiny" />}
         {lookupError(connections.error, checkConnections)}
-        {connections.value && (changes.length ? (
-          <ul>{changes.map((change) => <li key={change}>{change}</li>)}</ul>
-        ) : t("reverseEtl.create.noChanges"))}
+        {connections.value &&
+          (changes.length ? (
+            <ul>
+              {changes.map((change) => (
+                <li key={change}>{change}</li>
+              ))}
+            </ul>
+          ) : (
+            t("reverseEtl.create.noChanges")
+          ))}
       </section>
       <section>
         <h3>{t("reverseEtl.create.stepJob")}</h3>
@@ -550,13 +569,17 @@ export const CreateCopyJobPanel: React.FC<CreateCopyJobPanelProps> = ({
             {reviewing ? createLabel : t("common.next")}
           </Button>
         )}
-        {progress && !busy && (success ? (
-          <Button appearance="primary" onClick={() => onFinished({ copyJobId, viewJob: true })}>
-            {t("reverseEtl.create.viewJob")}
-          </Button>
-        ) : (
-          <Button appearance="primary" onClick={create}>{t("common.retry")}</Button>
-        ))}
+        {progress &&
+          !busy &&
+          (success ? (
+            <Button appearance="primary" onClick={() => onFinished({ copyJobId, viewJob: true })}>
+              {t("reverseEtl.create.viewJob")}
+            </Button>
+          ) : (
+            <Button appearance="primary" onClick={create}>
+              {t("common.retry")}
+            </Button>
+          ))}
         {!progress || busy ? (
           <>
             <Button disabled={!stepIndex || busy} onClick={() => moveTo(stepIndex - 1)}>
