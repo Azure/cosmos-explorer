@@ -6,7 +6,7 @@ import {
   listConnections,
   listItems,
 } from "Utils/ReverseEtlApi";
-import { CopyJobRow, CopyJobScanEvent, findDuplicate, scanCopyJobs } from "./copyJobScan";
+import { CopyJobRow, CopyJobScanEvent, findDuplicate, readWorkspaceCopyJobs, scanCopyJobs } from "./copyJobScan";
 
 jest.mock("Utils/MsalUtils", () => ({ getMsalInstance: jest.fn() }));
 jest.mock("Utils/FabricWorkspaces", () => ({
@@ -55,6 +55,22 @@ beforeEach(() => {
   jest.resetAllMocks();
   jest.mocked(listFabricWorkspaces).mockResolvedValue([workspace]);
   jest.mocked(listConnections).mockResolvedValue([connection]);
+});
+
+it("reads every copy job in the workspace and keeps jobs whose definitions are unreadable", async () => {
+  const jobs = ["forbidden", "missing part", "invalid JSON", "readable"].map(job);
+  jest.mocked(listItems).mockResolvedValue([{ id: "lake", displayName: "Lake", type: "Lakehouse" }, ...jobs]);
+  jest
+    .mocked(getCopyJobDefinition)
+    .mockRejectedValueOnce(new FabricApiError("Forbidden", 403))
+    .mockResolvedValueOnce([{ path: ".platform", content: "{}" }])
+    .mockResolvedValueOnce([{ path: "copyjob-content.json", content: "{" }])
+    .mockResolvedValueOnce(definition("A1"));
+  await expect(readWorkspaceCopyJobs("token", workspace.id, signal)).resolves.toEqual([
+    ...jobs.slice(0, 3).map((job) => ({ job, summary: undefined })),
+    { job: jobs[3], summary: expect.objectContaining({ destinationConnectionId: "A1" }) },
+  ]);
+  expect(getCopyJobDefinition).toHaveBeenCalledTimes(jobs.length);
 });
 
 it("reports confirmed and unconfirmed destinations, using the first matching activity", async () => {
@@ -207,7 +223,7 @@ it("finds the first duplicate using case-insensitive source IDs and exact table 
     workspace,
     job: job("job"),
     connection,
-    summary: { sourceWorkspaceId: "ab", sourceItemId: "cd", activities: [] },
+    summary: { sourceWorkspaceId: "ab", sourceItemId: "cd", destinationContainers: [], activities: [] },
     activity: { table: "orders", containerId: "orders" },
   };
   const qualified = { ...row, activity: { ...row.activity, schema: "dbo" } };

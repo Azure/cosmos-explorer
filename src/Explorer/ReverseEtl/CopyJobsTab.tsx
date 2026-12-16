@@ -27,6 +27,7 @@ import { MoreHorizontalRegular } from "@fluentui/react-icons";
 import { stringifyError } from "Common/stringifyError";
 import { ReverseEtlPanel } from "Explorer/Panes/ReverseEtlPanel";
 import { CreateCopyJobPanel } from "Explorer/ReverseEtl/CreateCopyJobPanel";
+import { DeleteCopyJobDialog } from "Explorer/ReverseEtl/DeleteCopyJobDialog";
 import { CopyJobDraftV1, discardDraft, loadDraft } from "Explorer/ReverseEtl/copyJobDraft";
 import { CopyJobRow, scanCopyJobs } from "Explorer/ReverseEtl/copyJobScan";
 import { CosmosFluentProvider } from "Explorer/Theme/ThemeUtil";
@@ -65,10 +66,12 @@ const lastRunText = (latest: ListedJob["latest"]): string => {
 
 export const CopyJobsTab: React.FC<{ databaseId: string; containerId: string }> = ({ databaseId, containerId }) => {
   const controller = useRef<AbortController>();
+  const refreshButton = useRef<HTMLButtonElement>(null);
   const firstScan = useRef(true);
   const copyJobPaneOpen = useRef(false);
   const paneReachedCreate = useRef(false);
   const [jobs, setJobs] = useState<ListedJob[]>([]);
+  const [deleteRow, setDeleteRow] = useState<CopyJobRow>();
   const [selectedId, setSelectedId] = useState<string>();
   const [scanning, setScanning] = useState(true);
   const [progress, setProgress] = useState<{ scanned: number; total: number }>();
@@ -317,6 +320,7 @@ export const CopyJobsTab: React.FC<{ databaseId: string; containerId: string }> 
                       <MenuItemLink href={href} target="_blank" rel="noopener noreferrer">
                         {t("reverseEtl.copyJobs.openInFabric")}
                       </MenuItemLink>
+                      <MenuItem onClick={() => setDeleteRow(row)}>{t("common.delete")}</MenuItem>
                     </MenuList>
                   </MenuPopover>
                 </Menu>
@@ -336,6 +340,7 @@ export const CopyJobsTab: React.FC<{ databaseId: string; containerId: string }> 
           {t("reverseEtl.copyJobs.newCopyJob")}
         </Button>
         <Button
+          ref={refreshButton}
           onClick={() => {
             setSelectedId(undefined);
             void scan();
@@ -363,6 +368,19 @@ export const CopyJobsTab: React.FC<{ databaseId: string; containerId: string }> 
           </Link>
         )}
       </Toolbar>
+      {deleteRow && (
+        <DeleteCopyJobDialog
+          row={deleteRow}
+          target={getTarget()}
+          onCancel={() => setDeleteRow(undefined)}
+          onDeleted={(cleanupError) => {
+            setJobs((current) => current.filter(({ row }) => row !== deleteRow));
+            setDeleteRow(undefined);
+            setError(cleanupError);
+            refreshButton.current?.focus();
+          }}
+        />
+      )}
       <Dialog open={promptOpen} onOpenChange={(_, data) => setPromptOpen(data.open)}>
         <DialogSurface>
           <DialogBody>

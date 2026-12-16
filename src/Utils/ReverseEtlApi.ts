@@ -596,6 +596,7 @@ export interface CopyJobContentSummary {
   destinationType?: string;
   destinationConnectionId?: string;
   databaseId?: string;
+  destinationContainers: (string | undefined)[];
   activities: CopyJobActivitySummary[];
 }
 
@@ -615,11 +616,13 @@ export const parseCopyJobContent = (json: string): CopyJobContentSummary | undef
   };
   const source = pick(content, "properties", "source", "connectionSettings");
   const destination = pick(content, "properties", "destination", "connectionSettings");
+  const destinationContainers: (string | undefined)[] = [];
   const activities: CopyJobActivitySummary[] = [];
   for (const activity of Array.isArray(content.activities) ? content.activities : []) {
     const sourceDataset = pick(activity, "properties", "source", "datasetSettings");
     const table = pickString(sourceDataset, "table");
     const containerId = pickString(activity, "properties", "destination", "datasetSettings", "container");
+    destinationContainers.push(containerId);
     if (table !== undefined && containerId !== undefined) {
       activities.push({ schema: pickString(sourceDataset, "schema"), table, containerId });
     }
@@ -631,6 +634,7 @@ export const parseCopyJobContent = (json: string): CopyJobContentSummary | undef
     destinationType: pickString(destination, "type"),
     destinationConnectionId: pickString(destination, "externalReferences", "connection"),
     databaseId: pickString(destination, "typeProperties", "database"),
+    destinationContainers,
     activities,
   };
 };

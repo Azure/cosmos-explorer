@@ -33,6 +33,38 @@ export type CopyJobScanEvent =
   | { kind: "workspaceFailed"; workspace: FabricWorkspace; error: unknown }
   | { kind: "progress"; scanned: number; total: number };
 
+export const readWorkspaceCopyJobs = async (
+  token: string,
+  workspaceId: string,
+  signal: AbortSignal,
+): Promise<{ job: FabricItem; summary?: CopyJobContentSummary }[]> => {
+  const jobs: { job: FabricItem; summary?: CopyJobContentSummary }[] = [];
+  const items = await listItems(token, workspaceId, signal);
+  for (const job of items) {
+    if (job.type !== "CopyJob") {
+      continue;
+    }
+    if (signal.aborted) {
+      throw new DOMException("Aborted", "AbortError");
+    }
+    let summary: CopyJobContentSummary | undefined;
+    try {
+      const parts = await getCopyJobDefinition(token, workspaceId, job.id, signal);
+      const part = parts.find(({ path }) => path === "copyjob-content.json");
+      summary = part && parseCopyJobContent(part.content);
+    } catch (error) {
+      if (error instanceof FabricAuthenticationRequiredError || (isRecord(error) && error.name === "AbortError")) {
+        throw error;
+      }
+    }
+    jobs.push({ job, summary });
+  }
+  if (signal.aborted) {
+    throw new DOMException("Aborted", "AbortError");
+  }
+  return jobs;
+};
+
 export const scanCopyJobs = async (
   token: string,
   target: ContainerTarget,

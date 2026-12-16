@@ -61,7 +61,7 @@ const draft: CopyJobDraftV1 = {
 const row: CopyJobRow = {
   workspace,
   job: { id: "duplicate", type: "CopyJob", displayName: "Existing job" },
-  summary: { sourceWorkspaceId: workspace.id, sourceItemId: item.id, activities: [] },
+  summary: { sourceWorkspaceId: workspace.id, sourceItemId: item.id, destinationContainers: [], activities: [] },
   activity: { schema: table.schema, table: table.name, containerId: target.containerId },
 };
 const onFinished = jest.fn();

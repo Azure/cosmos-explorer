@@ -40,6 +40,13 @@
   },
   "reverseEtl": {
     "title": "Reverse ETL API checks",
+    "delete": {
+      "title": "Delete copy job",
+      "body": "Delete the copy job {{name}} from Fabric? This can't be undone.",
+      "deleteConnection": "Also delete connection {{name}}",
+      "removeAccess": "Also remove workspace {{workspace}}'s identity access to this container",
+      "warning": "Data Explorer only checks copy jobs. Pipelines, dataflows or shortcuts may also use this connection or access."
+    },
     "resume": {
       "banner": "Copy job setup wasn't finished: {{item}} / {{table}}, stopped at {{step}}.",
       "resume": "Resume",

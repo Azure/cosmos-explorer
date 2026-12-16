@@ -2,18 +2,31 @@ import "@testing-library/jest-dom";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { CopyJobsTab } from "Explorer/ReverseEtl/CopyJobsTab";
 import { CopyJobDraftV1, discardDraft, loadDraft } from "Explorer/ReverseEtl/copyJobDraft";
-import { CopyJobRow, CopyJobScanEvent, scanCopyJobs } from "Explorer/ReverseEtl/copyJobScan";
+import { CopyJobRow, CopyJobScanEvent, readWorkspaceCopyJobs, scanCopyJobs } from "Explorer/ReverseEtl/copyJobScan";
 import { FabricAuthenticationRequiredError, acquireToken, isTestTokenAllowed } from "Utils/FabricWorkspaces";
-import { cancelJobInstance, listJobInstances, runCopyJob } from "Utils/ReverseEtlApi";
+import {
+  cancelJobInstance,
+  deleteCopyJob,
+  getWorkspaceIdentity,
+  listJobInstances,
+  runCopyJob,
+} from "Utils/ReverseEtlApi";
+import { getRoleAssignmentPermissions, removeContainerAccess } from "Utils/ReverseEtlCosmosAccess";
 import { useSidePanel } from "hooks/useSidePanel";
 import React from "react";
 
-jest.mock("Explorer/ReverseEtl/copyJobScan", () => ({ scanCopyJobs: jest.fn() }));
+jest.mock("Explorer/ReverseEtl/copyJobScan", () => ({ scanCopyJobs: jest.fn(), readWorkspaceCopyJobs: jest.fn() }));
 jest.mock("Explorer/ReverseEtl/copyJobDraft", () => ({ loadDraft: jest.fn(), discardDraft: jest.fn() }));
 jest.mock("Utils/ReverseEtlApi", () => ({
   listJobInstances: jest.fn(),
   runCopyJob: jest.fn(),
   cancelJobInstance: jest.fn(),
+  deleteCopyJob: jest.fn(),
+  getWorkspaceIdentity: jest.fn(),
+}));
+jest.mock("Utils/ReverseEtlCosmosAccess", () => ({
+  getRoleAssignmentPermissions: jest.fn(),
+  removeContainerAccess: jest.fn(),
 }));
 jest.mock("Utils/FabricWorkspaces", () => ({
   ...jest.requireActual("Utils/FabricWorkspaces"),
@@ -31,7 +44,7 @@ const row: CopyJobRow = {
   workspace,
   job: { id: "daily", displayName: "Daily orders", type: "CopyJob" },
   sourceItem: { id: "source", displayName: "Sales lakehouse", type: "Lakehouse" },
-  summary: { sourceItemId: "source", activities: [activity] },
+  summary: { sourceItemId: "source", destinationContainers: [activity.containerId], activities: [activity] },
   activity,
   connection: { id: "connection", displayName: "Sales account", type: "CosmosDB" },
 };
@@ -72,6 +85,7 @@ beforeEach(() => {
   jest.mocked(listJobInstances).mockReset();
   jest.mocked(acquireToken).mockReset();
   jest.mocked(loadDraft).mockReset();
+  jest.mocked(removeContainerAccess).mockReset();
   mockOpenSidePanel.mockReset();
   mockOpenSidePanel.mockImplementation(openSidePanel);
   useSidePanel.setState({ isOpen: false, openSidePanel: mockOpenSidePanel });
@@ -298,6 +312,28 @@ it("re-reads only the selected job after running or canceling it", async () => {
   expect(cancelJobInstance).toHaveBeenCalledWith("token", "workspace", "daily", "new", expect.anything());
   expect(listJobInstances).toHaveBeenCalledTimes(2);
   expect(listJobInstances).toHaveBeenLastCalledWith("token", "workspace", "daily", expect.anything());
+  expect(scanCopyJobs).toHaveBeenCalledTimes(1);
+});
+
+it("removes the deleted unconfirmed row and reports a cleanup failure without rescanning", async () => {
+  scriptScan({ kind: "match", row }, { kind: "unconfirmed", row: { ...secondRow, connection: undefined } });
+  jest.mocked(readWorkspaceCopyJobs).mockResolvedValue([]);
+  jest.mocked(getWorkspaceIdentity).mockResolvedValue({ applicationId: "app", servicePrincipalId: "principal" });
+  jest.mocked(getRoleAssignmentPermissions).mockResolvedValue({ canCreate: false, canDelete: true });
+  jest.mocked(removeContainerAccess).mockRejectedValueOnce(new Error("Access removal failed"));
+  renderTab();
+  const unconfirmed = within(await screen.findByRole("row", { name: /Weekly orders/ }));
+  await unconfirmed.findByText("Never run");
+  fireEvent.click(unconfirmed.getByRole("button", { name: "Actions" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+  const dialog = within(screen.getByRole("dialog", { name: "Delete copy job" }));
+  fireEvent.click(await dialog.findByLabelText(/Also remove workspace/));
+  fireEvent.click(dialog.getByRole("button", { name: "Delete" }));
+  expect(await screen.findByText("Access removal failed")).toBeVisible();
+  expect(deleteCopyJob).toHaveBeenCalledWith("token", "workspace", "weekly", expect.anything());
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.queryByText("Weekly orders")).not.toBeInTheDocument();
+  expect(await screen.findByRole("link", { name: "Daily orders" })).toBeVisible();
   expect(scanCopyJobs).toHaveBeenCalledTimes(1);
 });
 

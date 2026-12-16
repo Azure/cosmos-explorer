@@ -428,6 +428,7 @@ describe("copy jobs", () => {
       destinationType: "CosmosDb",
       destinationConnectionId: otherId,
       databaseId: "store",
+      destinationContainers: ["orders-container"],
       activities: [{ schema: "sales", table: "orders", containerId: "orders-container" }],
     });
   });
@@ -447,10 +448,28 @@ describe("copy jobs", () => {
         }),
       ),
     ).toEqual({
+      destinationContainers: ["a", "b", undefined, "c"],
       activities: [
         { table: "first", containerId: "a" },
         { table: "last", containerId: "c" },
       ],
+    });
+  });
+
+  it("reports the destination container of a file source without a table", () => {
+    const content = {
+      activities: [
+        {
+          properties: {
+            source: { datasetSettings: { fileName: "orders.csv" } },
+            destination: { datasetSettings: { container: "orders" } },
+          },
+        },
+      ],
+    };
+    expect(parseCopyJobContent(JSON.stringify(content))).toMatchObject({
+      destinationContainers: ["orders"],
+      activities: [],
     });
   });
 
