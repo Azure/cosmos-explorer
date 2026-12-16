@@ -85,9 +85,9 @@ it("offers unchecked options and deletes the job before the selected connection 
 });
 
 it("hides only the connection option when another job uses that connection, ignoring ID case", async () => {
-  jest.mocked(readWorkspaceCopyJobs).mockResolvedValue([
-    { job: other, summary: { ...summary, destinationConnectionId: "CON", databaseId: "other" } },
-  ]);
+  jest
+    .mocked(readWorkspaceCopyJobs)
+    .mockResolvedValue([{ job: other, summary: { ...summary, destinationConnectionId: "CON", databaseId: "other" } }]);
   show();
   expect(await screen.findByLabelText(accessLabel)).toBeInTheDocument();
   expect(screen.queryByLabelText(connectionLabel)).not.toBeInTheDocument();
@@ -111,9 +111,9 @@ it("hides only the access option when any activity in another job writes to this
 });
 
 it("keeps access for another job writing from a file instead of a source table", async () => {
-  jest.mocked(readWorkspaceCopyJobs).mockResolvedValue([
-    { job: other, summary: { ...summary, destinationConnectionId: "other", activities: [] } },
-  ]);
+  jest
+    .mocked(readWorkspaceCopyJobs)
+    .mockResolvedValue([{ job: other, summary: { ...summary, destinationConnectionId: "other", activities: [] } }]);
   show();
   expect(await screen.findByLabelText(connectionLabel)).toBeInTheDocument();
   expect(screen.queryByLabelText(accessLabel)).not.toBeInTheDocument();
