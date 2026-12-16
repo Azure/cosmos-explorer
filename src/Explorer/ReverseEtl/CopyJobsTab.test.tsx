@@ -64,7 +64,7 @@ it("links to Fabric and displays each matching job with its latest run", async (
     "href",
     "https://app.fabric.microsoft.com/groups/me/gateways",
   );
-  expect(screen.getByRole("button", { name: "New copy job" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "New copy job" })).toBeEnabled();
   expect(screen.queryByText("Set test tokens")).not.toBeInTheDocument();
 
   fireEvent.click(daily.getByRole("button", { name: "Actions" }));

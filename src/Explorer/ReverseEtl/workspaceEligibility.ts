@@ -43,6 +43,7 @@ export const loadEligibility = async (
   onResult: (result: WorkspaceEligibility) => void,
   signal: AbortSignal,
   concurrency = 4,
+  onWorkspaces?: (workspaces: FabricWorkspace[]) => void,
 ): Promise<void> => {
   const [workspaces, admins, contributors, writers, permissions] = await Promise.all([
     listFabricWorkspaces(token, signal),
@@ -65,6 +66,8 @@ export const loadEligibility = async (
   };
 
   const pending: WorkspaceEligibility[] = [];
+  throwIfAborted();
+  onWorkspaces?.(workspaces);
   for (const workspace of workspaces) {
     const access = adminIds.has(workspace.id) ? "admin" : contributorIds.has(workspace.id) ? "contributor" : "viewer";
     const result: WorkspaceEligibility = { workspace, access, identityCanWrite: false };

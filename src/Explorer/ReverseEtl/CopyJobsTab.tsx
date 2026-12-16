@@ -21,6 +21,7 @@ import {
 import { MoreHorizontalRegular } from "@fluentui/react-icons";
 import { stringifyError } from "Common/stringifyError";
 import { ReverseEtlPanel } from "Explorer/Panes/ReverseEtlPanel";
+import { CreateCopyJobPanel } from "Explorer/ReverseEtl/CreateCopyJobPanel";
 import { CopyJobRow, scanCopyJobs } from "Explorer/ReverseEtl/copyJobScan";
 import { CosmosFluentProvider } from "Explorer/Theme/ThemeUtil";
 import { t } from "Localization/t";
@@ -59,6 +60,7 @@ const lastRunText = (latest: ListedJob["latest"]): string => {
 export const CopyJobsTab: React.FC<{ databaseId: string; containerId: string }> = ({ databaseId, containerId }) => {
   const controller = useRef<AbortController>();
   const [jobs, setJobs] = useState<ListedJob[]>([]);
+  const [selectedId, setSelectedId] = useState<string>();
   const [scanning, setScanning] = useState(true);
   const [progress, setProgress] = useState<{ scanned: number; total: number }>();
   const [unreadable, setUnreadable] = useState(0);
@@ -66,6 +68,15 @@ export const CopyJobsTab: React.FC<{ databaseId: string; containerId: string }> 
   const [error, setError] = useState<unknown>();
   const { portal } = getFabricEndpoints();
   const actionsLabel = t("containerCopy.monitorJobs.columns.actions");
+  const getTarget = useCallback(
+    () => ({
+      accountId: userContext.databaseAccount?.id ?? "",
+      documentEndpoint: userContext.databaseAccount?.properties?.documentEndpoint ?? "",
+      databaseId,
+      containerId,
+    }),
+    [databaseId, containerId],
+  );
 
   const updateRow = useCallback((row: CopyJobRow, change: Partial<Pick<ListedJob, "latest" | "busy">>) => {
     setJobs((current) => current.map((job) => (job.row === row ? { ...job, ...change } : job)));
@@ -104,15 +115,9 @@ export const CopyJobsTab: React.FC<{ databaseId: string; containerId: string }> 
         if (signal.aborted) {
           return;
         }
-        const target = {
-          accountId: userContext.databaseAccount?.id ?? "",
-          documentEndpoint: userContext.databaseAccount?.properties?.documentEndpoint ?? "",
-          databaseId,
-          containerId,
-        };
         await scanCopyJobs(
           token,
-          target,
+          getTarget(),
           (event) => {
             if (signal.aborted) {
               return;
@@ -149,7 +154,7 @@ export const CopyJobsTab: React.FC<{ databaseId: string; containerId: string }> 
         }
       }
     },
-    [databaseId, containerId, readLatest],
+    [getTarget, readLatest],
   );
 
   useEffect(() => {
@@ -201,7 +206,11 @@ export const CopyJobsTab: React.FC<{ databaseId: string; containerId: string }> 
           const item = sourceItem?.displayName ?? summary.sourceItemId ?? "";
           const table = activity.schema ? `${activity.schema}.${activity.table}` : activity.table;
           return (
-            <TableRow key={`${workspace.id}/${job.id}`}>
+            <TableRow
+              key={`${workspace.id}/${job.id}`}
+              aria-selected={selectedId === job.id}
+              appearance={selectedId === job.id ? "brand" : "none"}
+            >
               <TableCell>
                 <Link href={href} target="_blank" rel="noopener noreferrer">
                   {job.displayName}
@@ -245,8 +254,38 @@ export const CopyJobsTab: React.FC<{ databaseId: string; containerId: string }> 
   return (
     <CosmosFluentProvider style={{ padding: 16, overflow: "auto", height: "100%" }}>
       <Toolbar aria-label={t("reverseEtl.copyJobs.tabTitle")} style={{ gap: 8 }}>
-        <Button disabled>{t("reverseEtl.copyJobs.newCopyJob")}</Button>
-        <Button onClick={() => scan()}>{t("common.refresh")}</Button>
+        <Button
+          onClick={() =>
+            useSidePanel.getState().openSidePanel(
+              t("reverseEtl.copyJobs.newCopyJob"),
+              <CreateCopyJobPanel
+                target={getTarget()}
+                accountName={userContext.databaseAccount?.name ?? ""}
+                existingRows={jobs.filter((job) => !job.unconfirmed).map((job) => job.row)}
+                onFinished={({ copyJobId, viewJob }) => {
+                  useSidePanel.getState().closeSidePanel();
+                  if (copyJobId) {
+                    if (viewJob) {
+                      setSelectedId(copyJobId);
+                    }
+                    void scan();
+                  }
+                }}
+              />,
+              "600px",
+            )
+          }
+        >
+          {t("reverseEtl.copyJobs.newCopyJob")}
+        </Button>
+        <Button
+          onClick={() => {
+            setSelectedId(undefined);
+            void scan();
+          }}
+        >
+          {t("common.refresh")}
+        </Button>
         <Link href={`${portal}/groups/me/gateways`} target="_blank" rel="noopener noreferrer">
           {t("reverseEtl.copyJobs.manageConnections")}
         </Link>

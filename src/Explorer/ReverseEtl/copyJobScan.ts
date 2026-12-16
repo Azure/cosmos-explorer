@@ -39,6 +39,7 @@ export const scanCopyJobs = async (
   onEvent: (event: CopyJobScanEvent) => void,
   signal: AbortSignal,
   concurrency = 4,
+  workspaceId?: string,
 ): Promise<void> => {
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -61,10 +62,14 @@ export const scanCopyJobs = async (
   };
 
   checkActive();
-  const [workspaces, connections] = await Promise.all([
+  const [allWorkspaces, connections] = await Promise.all([
     listFabricWorkspaces(token, signal),
     listConnections(token, signal),
   ]);
+  const workspaces =
+    workspaceId === undefined
+      ? allWorkspaces
+      : allWorkspaces.filter(({ id }) => id.toLowerCase() === workspaceId.toLowerCase());
   const byId = new Map(connections.map((connection) => [connection.id.toLowerCase(), connection]));
   const total = workspaces.length;
   let next = 0;

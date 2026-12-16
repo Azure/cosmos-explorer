@@ -192,6 +192,16 @@ it("scans every workspace within the concurrency cap and lists connections once"
   expect(listConnections).toHaveBeenCalledTimes(1);
 });
 
+it("scans only the selected workspace, matching its ID case-insensitively", async () => {
+  jest.mocked(listFabricWorkspaces).mockResolvedValue([{ ...workspace, id: "other" }, workspace]);
+  jest.mocked(listItems).mockResolvedValue([]);
+  const emit = jest.fn();
+  await scanCopyJobs("token", target, emit, signal, undefined, "WS");
+  expect(listItems).toHaveBeenCalledTimes(1);
+  expect(listItems).toHaveBeenCalledWith("token", workspace.id, expect.anything());
+  expect(emit).toHaveBeenLastCalledWith({ kind: "progress", scanned: 1, total: 1 });
+});
+
 it("finds the first duplicate using case-insensitive source IDs and exact table and schema", () => {
   const row: CopyJobRow = {
     workspace,

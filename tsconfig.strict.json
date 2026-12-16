@@ -66,8 +66,6 @@
     "./src/Explorer/Panes/Tables/Validators/EntityPropertyValidationCommon.ts",
     "./src/Explorer/ReverseEtl/copyJobScan.ts",
     "./src/Explorer/ReverseEtl/copyJobScan.test.ts",
-    "./src/Explorer/ReverseEtl/CopyJobsTab.tsx",
-    "./src/Explorer/ReverseEtl/CopyJobsTab.test.tsx",
     "./src/Explorer/ReverseEtl/createCopyJobFlow.ts",
     "./src/Explorer/ReverseEtl/createCopyJobFlow.test.ts",
     "./src/Explorer/ReverseEtl/types.ts",

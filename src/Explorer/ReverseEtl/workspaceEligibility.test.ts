@@ -54,6 +54,17 @@ describe("loadEligibility", () => {
     jest.mocked(getRoleAssignmentPermissions).mockResolvedValue({ canCreate: false, canDelete: true });
   });
 
+  it("announces all workspaces before emitting the first eligibility result", async () => {
+    const all = [viewer, personal];
+    listWorkspaces(all, [], []);
+    const onResult = jest.fn();
+    const onWorkspaces = jest.fn(() => expect(onResult).not.toHaveBeenCalled());
+    await loadEligibility(token, target, onResult, new AbortController().signal, undefined, onWorkspaces);
+    expect(onWorkspaces).toHaveBeenCalledTimes(1);
+    expect(onWorkspaces).toHaveBeenCalledWith(all);
+    expect(onResult).toHaveBeenCalledTimes(all.length);
+  });
+
   it("emits personal and viewer results without identity checks, then evaluates missing identities", async () => {
     const { signal } = new AbortController();
     listWorkspaces([admin, contributor, personal, viewer], [admin, personal], [admin, personal, contributor]);

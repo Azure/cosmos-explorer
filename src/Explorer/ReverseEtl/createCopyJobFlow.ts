@@ -4,6 +4,7 @@ import {
   buildCopyJobContent,
   createCopyJob,
   createCosmosConnection,
+  FabricConnection,
   getCopyJobDefinition,
   getWarehouseEndpoint,
   getWorkspaceIdentity,
@@ -48,6 +49,21 @@ export const connectionName = (accountName: string, workspaceName: string): stri
   `Cosmos DB ${accountName} · ${workspaceName}`.slice(0, 200);
 
 const operationIds: CreateOperationId[] = ["identity", "access", "connection", "copyJob", "run"];
+
+export const findReusableConnection = (
+  connections: FabricConnection[],
+  target: ContainerTarget,
+  accountName: string,
+  workspaceName: string,
+): FabricConnection | undefined => {
+  const name = connectionName(accountName, workspaceName);
+  return connections.find(
+    (c) =>
+      isConnectionForAccount(c, target.documentEndpoint) &&
+      c.credentialType === "WorkspaceIdentity" &&
+      c.displayName === name,
+  );
+};
 
 export const runCreateCopyJob = async (
   token: () => Promise<string>,
@@ -103,11 +119,11 @@ export const runCreateCopyJob = async (
 
     const connectionToken = await begin("connection");
     const name = connectionName(input.accountName, workspace.displayName);
-    const existingConnection = (await listConnections(connectionToken, signal)).find(
-      (c) =>
-        isConnectionForAccount(c, documentEndpoint) &&
-        c.credentialType === "WorkspaceIdentity" &&
-        c.displayName === name,
+    const existingConnection = findReusableConnection(
+      await listConnections(connectionToken, signal),
+      target,
+      input.accountName,
+      workspace.displayName,
     );
     checkAbort();
     const connectionId =

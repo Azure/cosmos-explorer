@@ -1,0 +1,259 @@
+import "@testing-library/jest-dom";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { acquireToken, FabricAuthenticationRequiredError } from "Utils/FabricWorkspaces";
+import { listConnections, listItems, listOneLakeTables } from "Utils/ReverseEtlApi";
+import React from "react";
+import { CreateCopyJobPanel } from "./CreateCopyJobPanel";
+import { discardDraft, saveDraft } from "./copyJobDraft";
+import { CopyJobRow, scanCopyJobs } from "./copyJobScan";
+import { runCreateCopyJob } from "./createCopyJobFlow";
+import { loadEligibility, WorkspaceEligibility } from "./workspaceEligibility";
+
+jest.mock("./workspaceEligibility", () => ({ loadEligibility: jest.fn() }));
+jest.mock("./copyJobDraft", () => ({ discardDraft: jest.fn(), saveDraft: jest.fn() }));
+jest.mock("./copyJobScan", () => ({ ...jest.requireActual("./copyJobScan"), scanCopyJobs: jest.fn() }));
+jest.mock("./createCopyJobFlow", () => ({ ...jest.requireActual("./createCopyJobFlow"), runCreateCopyJob: jest.fn() }));
+jest.mock("Utils/FabricWorkspaces", () => ({
+  ...jest.requireActual("Utils/FabricWorkspaces"),
+  acquireToken: jest.fn(),
+}));
+jest.mock("Utils/ReverseEtlApi", () => ({
+  ...jest.requireActual("Utils/ReverseEtlApi"),
+  listConnections: jest.fn(),
+  listItems: jest.fn(),
+  listOneLakeTables: jest.fn(),
+}));
+jest.mock("Utils/ReverseEtlCosmosAccess", () => ({}));
+jest.mock("Utils/MsalUtils", () => ({ getMsalInstance: jest.fn() }));
+jest.mock("Common/Logger", () => ({ logError: jest.fn() }));
+
+jest.setTimeout(15000);
+
+const target = {
+  accountId: "account",
+  documentEndpoint: "https://acct.documents.azure.com/",
+  databaseId: "db",
+  containerId: "orders",
+};
+const workspace = { id: "ws", displayName: "Sales workspace" };
+const eligible: WorkspaceEligibility = { workspace, access: "admin", identityCanWrite: false };
+const item = { id: "lake", type: "Lakehouse", displayName: "Sales lakehouse" };
+const table = { schema: "dbo", name: "source" };
+const otherTable = { schema: "finance", name: "source" };
+const otherItem = { id: "report", type: "Report", displayName: "Quarterly report" };
+const name = "cosmos-orders-source";
+const row: CopyJobRow = {
+  workspace,
+  job: { id: "duplicate", type: "CopyJob", displayName: "Existing job" },
+  summary: { sourceWorkspaceId: workspace.id, sourceItemId: item.id, activities: [] },
+  activity: { schema: table.schema, table: table.name, containerId: target.containerId },
+};
+const onFinished = jest.fn();
+const showPanel = async (existingRows: CopyJobRow[] = []) =>
+  act(async () => {
+    render(<CreateCopyJobPanel target={target} accountName="acct" existingRows={existingRows} onFinished={onFinished} />);
+  });
+const button = (name: string) => screen.getByText(name, { selector: "button" });
+const click = (name: string) =>
+  act(async () => {
+    fireEvent.click(button(name));
+  });
+const pick = async (label: string, value: string) => {
+  fireEvent.click(screen.getByLabelText(label));
+  await act(async () => {
+    fireEvent.click(screen.getByRole("option", { name: value }));
+  });
+};
+const selectSource = async () => {
+  await pick("Workspace", workspace.displayName);
+  await pick("Lakehouse or warehouse", item.displayName);
+  await pick("Table", "dbo.source");
+};
+const review = async (run = true) => {
+  await selectSource();
+  await click("Next");
+  if (!run) {
+    fireEvent.click(screen.getByRole("switch", { name: "Run after creation" }));
+  }
+  await click("Next");
+  expect(button(run ? "Create and run" : "Create")).toBeEnabled();
+};
+const scriptEligibility = (result: WorkspaceEligibility) =>
+  jest.mocked(loadEligibility).mockImplementation(async (_token, _target, emit, _signal, _concurrency, announce) => {
+    announce?.([result.workspace]);
+    emit(result);
+  });
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest.mocked(acquireToken).mockImplementation(async (resource) => `${resource}-token`);
+  scriptEligibility(eligible);
+  jest.mocked(listItems).mockResolvedValue([item, otherItem]);
+  jest.mocked(listOneLakeTables).mockResolvedValue({ schemas: 2, tables: [table, otherTable] });
+  jest.mocked(listConnections).mockResolvedValue([]);
+  jest.mocked(scanCopyJobs).mockResolvedValue(undefined);
+});
+
+it("lists pending workspaces and disables ineligible and failed workspaces with their reasons", async () => {
+  const results: WorkspaceEligibility[] = [
+    { ...eligible, workspace: { id: "my", displayName: "Personal" }, reason: "personal" },
+    { ...eligible, workspace: { id: "view", displayName: "Viewer" }, reason: "viewer" },
+    { ...eligible, workspace: { id: "missing", displayName: "Missing identity" }, reason: "noIdentityNotAdmin" },
+    { ...eligible, workspace: { id: "grant", displayName: "Cannot grant" }, reason: "cannotGrantAccess" },
+    { ...eligible, workspace: { id: "err", displayName: "Failed" }, error: new Error("offline") },
+  ];
+  let finish: () => void = () => undefined;
+  jest.mocked(loadEligibility).mockImplementation(async (_token, _target, emit, _signal, _concurrency, announce) => {
+    announce?.([...results.map((r) => r.workspace), workspace]);
+    results.forEach(emit);
+    await new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    emit(eligible);
+  });
+  await showPanel();
+  const dropdown = screen.getByRole("combobox", { name: /Workspace/ });
+  fireEvent.click(dropdown);
+  const pending = screen.getByRole("option", { name: workspace.displayName });
+  expect(pending).toHaveAttribute("aria-disabled", "true");
+  expect(within(pending).getByRole("progressbar")).toBeInTheDocument();
+  for (const reason of [
+    "My workspace can't have a workspace identity.",
+    "You need the Contributor role or higher to create a copy job.",
+    "No workspace identity. A workspace Admin needs to create one.",
+    "The workspace identity can't write to this container, and you can't grant it access.",
+    "This workspace couldn't be checked: offline",
+  ]) {
+    expect(screen.getByText(reason).closest('[role="option"]')).toHaveAttribute("aria-disabled", "true");
+  }
+  await act(async () => finish());
+  expect(pending).not.toHaveAttribute("aria-disabled", "true");
+});
+
+it("blocks a listed duplicate at Source and a newly discovered duplicate at Review", async () => {
+  const duplicateMessage = "A copy job already copies this table into this container: Existing job.";
+  await showPanel([row]);
+  await selectSource();
+  expect(screen.getByText(duplicateMessage)).toBeVisible();
+  expect(screen.getByRole("link", { name: "Open in Fabric" })).toHaveAttribute(
+    "href",
+    "https://app.fabric.microsoft.com/groups/ws/copyjobs/duplicate",
+  );
+  expect(button("Next")).toBeDisabled();
+  await pick("Table", "finance.source");
+  await click("Next");
+  await click("Next");
+  jest.mocked(scanCopyJobs).mockImplementationOnce(async (_token, _target, emit) => {
+    emit({ kind: "match", row: { ...row, activity: { ...row.activity, schema: otherTable.schema } } });
+  });
+  await click("Create and run");
+  expect(screen.getByText(duplicateMessage)).toBeVisible();
+  expect(button("Create and run")).toBeDisabled();
+  expect(scanCopyJobs).toHaveBeenCalledWith(
+    "fabric-token",
+    target,
+    expect.any(Function),
+    expect.anything(),
+    undefined,
+    workspace.id,
+  );
+  expect(runCreateCopyJob).not.toHaveBeenCalled();
+});
+
+it("prefills the job name and blocks empty names and names used by any workspace item", async () => {
+  await showPanel();
+  await selectSource();
+  await click("Next");
+  const input = screen.getByRole("textbox", { name: "Copy job name" });
+  expect(input).toHaveValue(name);
+  expect(screen.getByRole("switch", { name: "Run after creation" })).toBeChecked();
+  fireEvent.change(input, { target: { value: "" } });
+  expect(button("Next")).toBeDisabled();
+  fireEvent.change(input, { target: { value: otherItem.displayName } });
+  expect(screen.getByText("A copy job named Quarterly report already exists in this workspace.")).toBeVisible();
+  expect(button("Next")).toBeDisabled();
+});
+
+it("reviews only needed changes and checks again when re-entering Review", async () => {
+  scriptEligibility({
+    ...eligible,
+    identity: { applicationId: "app", servicePrincipalId: "principal" },
+    identityCanWrite: true,
+  });
+  await showPanel();
+  await review();
+  expect(screen.getByText("Review")).toHaveAttribute("aria-current", "step");
+  expect(screen.getByText("Create connection Cosmos DB acct · Sales workspace")).toBeVisible();
+  expect(screen.queryByText(/Create a workspace identity|Grant Cosmos DB Built-in/)).not.toBeInTheDocument();
+  expect(screen.getByText("db / orders")).toBeVisible();
+  expect(screen.getByText("Runs after creation")).toBeVisible();
+  await click("Previous");
+  jest.mocked(listConnections).mockResolvedValue([
+    {
+      id: "conn",
+      displayName: "Cosmos DB acct · Sales workspace",
+      credentialType: "WorkspaceIdentity",
+      type: "CosmosDB",
+      path: target.documentEndpoint,
+    },
+  ]);
+  await click("Next");
+  expect(screen.getByText("No changes needed")).toBeVisible();
+  expect(button("Create and run")).toBeEnabled();
+});
+
+it("saves the created ID, reports operation outcomes and discards the draft on success", async () => {
+  jest.mocked(runCreateCopyJob).mockImplementation(async (getToken, input, status, haveId) => {
+    expect(await getToken()).toBe("fabric-token");
+    expect(input).toMatchObject({
+      target,
+      workspace,
+      sourceItem: { id: item.id, type: item.type },
+      table,
+      displayName: name,
+      runAfterCreation: false,
+      description: "Created by Azure Cosmos DB Data Explorer.",
+    });
+    status({ id: "identity", state: "alreadyDone" });
+    haveId("new");
+    status({ id: "run", state: "skipped" });
+    return { copyJobId: "new", runStarted: false };
+  });
+  await showPanel();
+  await review(false);
+  await click("Create");
+  expect(screen.getByText("Already in place")).toBeVisible();
+  expect(screen.getByText("Not requested")).toBeVisible();
+  expect(jest.mocked(saveDraft).mock.calls.map(([draft]) => [draft.step, draft.copyJobId])).toEqual([
+    ["job", undefined],
+    ["review", undefined],
+    ["progress", undefined],
+    ["progress", "new"],
+  ]);
+  expect(discardDraft).toHaveBeenCalledWith({ accountId: target.accountId, databaseId: "db", containerId: "orders" });
+  await click("View job");
+  expect(onFinished).toHaveBeenCalledWith({ copyJobId: "new", viewJob: true });
+});
+
+it("keeps the draft on failure and retries the flow with the ID already received", async () => {
+  jest.mocked(runCreateCopyJob)
+    .mockImplementationOnce(async (_token, _input, status, haveId) => {
+      haveId("partial");
+      const error = new FabricAuthenticationRequiredError();
+      status({ id: "run", state: "failed", error });
+      throw error;
+    })
+    .mockResolvedValueOnce({ copyJobId: "partial", runStarted: true });
+  await showPanel();
+  await review();
+  await click("Create and run");
+  expect(button("Retry")).toBeEnabled();
+  expect(button("Close")).toBeEnabled();
+  await click("Authorize");
+  expect(acquireToken).toHaveBeenCalledWith("fabric", true);
+  expect(discardDraft).not.toHaveBeenCalled();
+  await click("Retry");
+  expect(button("View job")).toBeEnabled();
+  expect(jest.mocked(runCreateCopyJob).mock.calls[1][1].copyJobId).toBe("partial");
+  expect(scanCopyJobs).toHaveBeenCalledTimes(1);
+});
