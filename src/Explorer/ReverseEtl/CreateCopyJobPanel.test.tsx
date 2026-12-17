@@ -116,7 +116,13 @@ const review = async (run = true) => {
   await selectSource();
   await click("Next");
   if (!run) {
-    fireEvent.click(screen.getByRole("switch", { name: "Run after creation" }));
+    const runAfterCreation = screen.getByRole("switch", { name: "Run after creation" });
+    fireEvent.click(screen.getByText("Run after creation"));
+    expect(runAfterCreation).not.toBeChecked();
+    fireEvent.click(runAfterCreation);
+    expect(runAfterCreation).toBeChecked();
+    fireEvent.click(screen.getByText("Run after creation"));
+    expect(runAfterCreation).not.toBeChecked();
   }
   await click("Next");
   expect(button(run ? "Create and run" : "Create")).toBeEnabled();

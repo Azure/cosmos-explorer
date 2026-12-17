@@ -198,7 +198,13 @@ it("skips the single auto-open attempt while a panel or the draft dialog is open
   mockOpenSidePanel.mockClear();
   scriptScan();
   const { unmount } = renderTab();
-  await screen.findByText("No copy jobs write to this container yet.");
+  await screen.findByText("Copy data from Fabric OneLake to this container in a few steps.");
+  expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Learn more" })).toHaveAttribute(
+    "href",
+    "https://learn.microsoft.com/fabric/data-factory/what-is-copy-job",
+  );
+  expect(screen.getByRole("button", { name: "Start" })).toBeEnabled();
   expect(mockOpenSidePanel).not.toHaveBeenCalled();
   act(() => {
     useSidePanel.getState().closeSidePanel();
@@ -257,7 +263,7 @@ it("does not automatically open after an unsuccessful first scan", async () => {
   renderTab();
   await screen.findByText("offline");
   fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
-  await screen.findByText("No copy jobs write to this container yet.");
+  await screen.findByText("Copy data from Fabric OneLake to this container in a few steps.");
   expect(mockOpenSidePanel).not.toHaveBeenCalled();
 });
 
@@ -316,7 +322,7 @@ it("groups unconfirmed jobs separately and offers a retry for each incomplete sc
       "You don't have access to the connection these copy jobs use, so the destination account can't be confirmed.",
     ),
   ).toBeVisible();
-  const unconfirmed = within(screen.getAllByRole("table")[1]);
+  const unconfirmed = within(screen.getByRole("table"));
   expect(unconfirmed.getByRole("link", { name: "Daily orders" })).toBeVisible();
   expect(unconfirmed.getByRole("link", { name: "source" })).toBeVisible();
   expect(unconfirmed.getByRole("link", { name: "dbo.orders" })).toBeVisible();
@@ -326,7 +332,7 @@ it("groups unconfirmed jobs separately and offers a retry for each incomplete sc
   const retries = screen.getAllByRole("button", { name: "Retry" });
   expect(retries).toHaveLength(2);
   fireEvent.click(retries[0]);
-  expect(await screen.findByText("No copy jobs write to this container yet.")).toBeVisible();
+  expect(await screen.findByText("Copy data from Fabric OneLake to this container in a few steps.")).toBeVisible();
   expect(scanCopyJobs).toHaveBeenCalledTimes(2);
 });
 

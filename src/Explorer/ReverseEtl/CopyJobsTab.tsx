@@ -2,6 +2,7 @@ import {
   Body1Strong,
   Button,
   Caption1,
+  Card,
   Dialog,
   DialogActions,
   DialogBody,
@@ -30,6 +31,7 @@ import {
   tokens,
 } from "@fluentui/react-components";
 import { MoreHorizontalRegular, OpenRegular } from "@fluentui/react-icons";
+import Fabric48Color from "@fabric-msft/svg-icons/Fabric48Color";
 import { stringifyError } from "Common/stringifyError";
 import { CommandButtonComponentProps } from "Explorer/Controls/CommandButton/CommandButtonComponent";
 import { CreateCopyJobPanel } from "Explorer/ReverseEtl/CreateCopyJobPanel";
@@ -113,6 +115,38 @@ const useStyles = makeStyles({
     textAlign: "center",
     width: "48px",
   },
+  emptyState: {
+    alignItems: "center",
+    display: "flex",
+    flexDirection: "column",
+    gap: tokens.spacingVerticalL,
+    maxWidth: "520px",
+    padding: `${tokens.spacingVerticalXXL} ${tokens.spacingHorizontalXXL}`,
+    textAlign: "center",
+  },
+  emptyStateContainer: {
+    alignItems: "center",
+    display: "flex",
+    justifyContent: "center",
+    minHeight: "360px",
+    padding: tokens.spacingVerticalXXL,
+  },
+  emptyStateIcon: {
+    height: "64px",
+    width: "64px",
+  },
+  emptyStateTitle: {
+    display: "block",
+    maxWidth: "420px",
+    textAlign: "center",
+    width: "100%",
+  },
+  emptyStateActions: {
+    alignItems: "center",
+    display: "flex",
+    flexDirection: "column",
+    gap: tokens.spacingVerticalM,
+  },
 });
 
 interface CopyJobsTabProps {
@@ -122,6 +156,7 @@ interface CopyJobsTabProps {
 }
 
 const refreshButtonId = "reverseEtlRefreshButton";
+const learnMoreUrl = "https://learn.microsoft.com/fabric/data-factory/what-is-copy-job";
 
 const lastRunDisplay = (latest: ListedJob["latest"]): { status: string; time?: string } => {
   if (!latest) {
@@ -314,6 +349,7 @@ export const CopyJobsTab: React.FC<CopyJobsTabProps> = ({ databaseId, containerI
     },
     [getTarget, jobs],
   );
+  const startCopyJob = useCallback(() => (draft ? setPromptOpen(true) : openPanel()), [draft, openPanel]);
   useEffect(() => {
     if (autoOpen) {
       setAutoOpen(undefined);
@@ -333,7 +369,7 @@ export const CopyJobsTab: React.FC<CopyJobsTabProps> = ({ databaseId, containerI
       {
         iconSrc: AddIcon,
         iconAlt: t("reverseEtl.copyJobs.newCopyJob"),
-        onCommandClick: () => (draft ? setPromptOpen(true) : openPanel()),
+        onCommandClick: startCopyJob,
         commandButtonLabel: t("reverseEtl.copyJobs.newCopyJob"),
         ariaLabel: t("reverseEtl.copyJobs.newCopyJob"),
         hasPopup: true,
@@ -349,7 +385,7 @@ export const CopyJobsTab: React.FC<CopyJobsTabProps> = ({ databaseId, containerI
       },
     ]);
     return () => onCommandBarButtonsChange?.([]);
-  }, [draft, onCommandBarButtonsChange, openPanel, refresh]);
+  }, [onCommandBarButtonsChange, refresh, startCopyJob]);
 
   const runOrCancel = async (row: CopyJobRow, cancelId?: string) => {
     const signal = controller.current?.signal;
@@ -495,6 +531,7 @@ export const CopyJobsTab: React.FC<CopyJobsTabProps> = ({ databaseId, containerI
   );
 
   const unconfirmed = jobs.filter((job) => job.unconfirmed);
+  const confirmed = jobs.filter((job) => !job.unconfirmed);
   return (
     <CosmosFluentProvider style={{ padding: 16, overflow: "auto", height: "100%" }}>
       {draft?.source && (
@@ -596,10 +633,7 @@ export const CopyJobsTab: React.FC<CopyJobsTabProps> = ({ databaseId, containerI
           )}
         </MessageBar>
       )}
-      {renderTable(
-        jobs.filter((job) => !job.unconfirmed),
-        scanning,
-      )}
+      {(scanning || confirmed.length > 0) && renderTable(confirmed, scanning)}
       {unconfirmed.length > 0 && (
         <>
           <h3>{t("reverseEtl.copyJobs.unconfirmedTitle")}</h3>
@@ -607,7 +641,24 @@ export const CopyJobsTab: React.FC<CopyJobsTabProps> = ({ databaseId, containerI
           {renderTable(unconfirmed, false)}
         </>
       )}
-      {!scanning && !error && !jobs.length && <p>{t("reverseEtl.copyJobs.empty")}</p>}
+      {!scanning && !error && !jobs.length && (
+        <div className={styles.emptyStateContainer}>
+          <Card className={styles.emptyState} appearance="outline">
+            <Fabric48Color className={styles.emptyStateIcon} aria-hidden />
+            <Body1Strong className={styles.emptyStateTitle} role="heading" aria-level={2}>
+              {t("reverseEtl.copyJobs.empty")}
+            </Body1Strong>
+            <div className={styles.emptyStateActions}>
+              <Link href={learnMoreUrl} target="_blank" rel="noopener noreferrer">
+                {t("common.learnMore")}
+              </Link>
+              <Button appearance="primary" onClick={startCopyJob}>
+                {t("reverseEtl.copyJobs.createCopyJob")}
+              </Button>
+            </div>
+          </Card>
+        </div>
+      )}
       {unreadable > 0 && (
         <p>
           {t("reverseEtl.copyJobs.unreadable", { count: unreadable })}{" "}

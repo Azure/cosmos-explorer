@@ -133,7 +133,15 @@ const useStyles = makeStyles({
   change: { display: "flex", alignItems: "center", gap: tokens.spacingHorizontalS },
   failure: { display: "flex", flexDirection: "column", alignItems: "flex-start", gap: tokens.spacingVerticalXS },
   progressSpinner: { marginLeft: tokens.spacingHorizontalXXS },
-  runAfterCreation: { alignItems: "center", padding: 0 },
+  runAfterCreation: {
+    alignItems: "center",
+    cursor: "pointer",
+    display: "inline-flex",
+    gap: tokens.spacingHorizontalS,
+    padding: 0,
+    whiteSpace: "normal",
+    width: "max-content",
+  },
   done: { color: tokens.colorPaletteGreenForeground1 },
   error: { color: tokens.colorPaletteRedForeground1 },
 });
@@ -833,13 +841,10 @@ export const CreateCopyJobPanel: React.FC<CreateCopyJobPanelProps> = ({
       <Field label={fieldLabel(t("reverseEtl.create.jobName"))} validationMessage={nameValidationMessage}>
         <Input maxLength={256} value={displayName} onChange={(_, data) => setDisplayName(data.value)} />
       </Field>
-      <Switch
-        className={styles.runAfterCreation}
-        label={fieldLabel(t("reverseEtl.create.runAfterCreation"))}
-        labelPosition="before"
-        checked={runAfterCreation}
-        onChange={(_, data) => setRunAfterCreation(data.checked)}
-      />
+      <label className={styles.runAfterCreation}>
+        <Body1>{t("reverseEtl.create.runAfterCreation")}</Body1>
+        <Switch checked={runAfterCreation} onChange={(_, data) => setRunAfterCreation(data.checked)} />
+      </label>
     </>
   );
   const renderReview = () => (
