@@ -1,6 +1,7 @@
 # Reverse ETL: Copy data from Fabric OneLake, UX design
 
-Status: draft, 2026-12-16. Owner: Data Explorer team.
+Status: v1 implemented on branch `users/languy/reverse-etl` (2026-12-16), not yet tried in a running Explorer; see
+section 11. Owner: Data Explorer team.
 
 Scope: the Data Explorer UI that creates and manages Fabric Copy Jobs copying a OneLake table into the selected
 Azure Cosmos DB container. APIs, permissions and the credential decision are in
@@ -159,6 +160,14 @@ under its name:
 | User is Viewer                                                                        | You need the Contributor role or higher to create a copy job.                        |
 | No workspace identity, and the user isn't Admin                                       | No workspace identity. A workspace Admin needs to create one.                        |
 | The identity can't write to the container, and the user can't create role assignments | The workspace identity can't write to this container, and you can't grant it access. |
+
+Why My workspace is disabled: Fabric doesn't allow a workspace identity in My workspace
+([workspace identity](https://learn.microsoft.com/fabric/security/workspace-identity#create-and-manage-a-workspace-identity)),
+and v1 copy jobs write with the workspace identity. Fabric doesn't state its reason. The likely one: My workspace
+belongs to a single user and has no other Admins, so its identity would be an unmanaged personal service principal
+that keeps running after its owner leaves. The preview Fabric managed identity can exist in My workspace, but it
+can't be used as a connection's authentication method, so it doesn't help here. My workspace could become usable
+with OAuth2 connections (section 2), which don't need a workspace identity.
 
 Workspaces still being checked show a spinner and can't be picked yet. Then Lakehouse or Warehouse, then schema and
 table, as cascading pickers on the same step.
@@ -710,3 +719,70 @@ Goal: the row's Delete action (section 3.4). Scope:
 > (accepted in section 3.4); activities are read only from the top-level `activities`. Tests: 7 dialog, 2 scan,
 > 1 tab, 1 parser.
 > Follow-up commit `76e2326a`: one slow tab test given the shared 30 s walkthrough timeout after it timed out under full-suite load (no assertion changed).
+
+## 11. Run report and next steps (2026-12-16)
+
+All nine work items are committed on `users/languy/reverse-etl` (not pushed). The whole feature is behind
+`enableReverseEtl` (D6); the API checks pane is unchanged except for its label.
+
+### Not yet verified in a running Explorer
+
+Every Fabric and ARM call is mocked in the unit tests. Try with the `/dev-server` skill and
+`?feature.enableReverseEtl=true`; first open **Reverse ETL API checks** and set the Fabric and Storage test tokens
+(production tokens fail with AADSTS65002 until preauthorization lands). Then, from a container's menu:
+
+1. **Copy data from Fabric OneLake:** the tab opens, rows appear, Run now, Cancel run and Open in Fabric work;
+   opening it again for the same container switches to the existing tab.
+2. **New copy job:** ineligible workspaces are disabled with their reason, the dropdowns work inside the side panel,
+   then Review, Create and the progress list.
+3. **Resume:** close the pane mid-flow (including with its X), check the banner, then Resume and Start over.
+4. **Delete:** both cleanup options appear only when allowed.
+
+The E2E spec `test/sql/reverseEtl.spec.ts` was updated for the new labels but not run.
+
+### Checks run
+
+- `npm run build:ci`: passed (0 errors, 84 warnings; 3 are `react-hooks/exhaustive-deps` in `CopyJobsTab.tsx` and
+  `CreateCopyJobPanel.tsx`, intentional run-once effects).
+- `npm test`: 2450 passed, 3 failed, 4 skipped (207 suites). `node --test utils/*.test.js`: 26 passed.
+  - `CopyJobsTab.test.tsx`: one timeout under full-suite load, fixed in `76e2326a`.
+  - `ReverseEtlApiChecks.test.tsx` (prototype pane): two failures under load only; both passed on rerun. Not changed.
+  - `ShellTypeFactory.test.tsx`: fails consistently, already before this run, since `7511cba7` (2026-11-27) moved
+    `getMsalInstance` to `MsalUtils.ts`, which breaks that test's `AuthorizationUtils` mock. Not changed.
+- Jest takes several minutes to start on the dev machine; the full suite took about 11 minutes.
+
+### Remaining risks (from the reviews)
+
+- No polling: after Run now or Cancel run, Fabric may not list the new run or status straight away.
+- Each tab row reads its copy job's full run history, all rows at once.
+- The job-name check is case-sensitive; a case-only clash surfaces at Create as the name-conflict error.
+- Retry skips the D10 duplicate rescan; Review's identity lines come from the eligibility loaded when the pane
+  opened.
+- Right after Run, Fabric may not list the new run yet, so a very fast resume could start a second run.
+- Delete checks connection use only in the job's workspace, though connections are tenant-wide; copy job activities
+  are read only from the top-level `activities`.
+- `coversContainer` (used by `listContainerWriters`) compares database and container names case-insensitively, so
+  eligibility can over-report a writer for a container whose name differs only by case (read-only effect).
+
+### Next steps
+
+1. Try the four flows above in the running Explorer, then run the E2E spec.
+2. Push the branch and open a PR.
+3. Optionally, in a separate change: fix `ShellTypeFactory.test.tsx`; make `coversContainer` case-sensitive on the
+   database and container; read only the latest run per row.
+4. Open questions in section 9, notably confirmation from the Data Factory team that copy jobs are supported with
+   workspace identity connections, and FPA preauthorization (see `reverse-etl-fabric-fpa-plan.md`).
+
+### Usage (12:40 to about 16:50 UTC)
+
+| Role            | Model           |    AIU | Share |
+| --------------- | --------------- | -----: | ----: |
+| Leader          | claude-opus-5.5 | 3654.5 |   63% |
+| Coding          | gpt-6.2-astra   | 1403.1 |   24% |
+| Coding          | gpt-6.1-terra   |  126.4 |    2% |
+| Advisor reviews | claude-opus-5.5 |  559.5 |   10% |
+| Checks          | claude-opus-5.5 |   31.7 |    1% |
+| Total           |                 | 5775.2 |       |
+
+The leader's share is mostly context re-sent on every turn; WI-8 took three rework rounds, one only for test
+isolation. For the next run: start a fresh session after each round, and require isolated mocks in test prompts.
