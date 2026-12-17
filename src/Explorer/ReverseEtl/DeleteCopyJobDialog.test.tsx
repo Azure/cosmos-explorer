@@ -67,6 +67,7 @@ it("offers unchecked options and deletes the job before the selected connection 
   const confirm = screen.getByRole("button", { name: "Delete" });
   expect(confirm).toBeDisabled();
   expect(screen.getByText("Delete the copy job Daily orders from Fabric? This can't be undone.")).toBeVisible();
+  expect(screen.getByRole("progressbar", { name: "Checking related connections and access…" })).toBeVisible();
   const connection = await screen.findByLabelText(connectionLabel);
   const access = screen.getByLabelText(accessLabel);
   expect(connection).not.toBeChecked();

@@ -218,7 +218,7 @@ const CheckRow: React.FC<CheckRowProps> = ({
         </Button>
         <PurposeBadge purpose={purpose} />
         <Text size={200}>{scope}</Text>
-        {status.state === "running" && <Spinner size="extra-tiny" />}
+        {status.state === "running" && <Spinner size="extra-tiny" aria-label={t("reverseEtl.checks.running")} />}
       </div>
       {hint && <Text size={200}>{hint}</Text>}
       {status.state === "ok" && (

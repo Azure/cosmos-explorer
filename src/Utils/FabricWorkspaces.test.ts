@@ -14,6 +14,7 @@ import {
   acquireFabricToken,
   acquireToken,
   clearTestToken,
+  fabricLinks,
   FabricAuthenticationRequiredError,
   getFabricEnvironment,
   getTestTokenExpiry,
@@ -296,6 +297,22 @@ describe("test tokens", () => {
       process.env.NODE_ENV = "development";
       setFabricEnvironment("msit");
     }
+  });
+
+  it("link to the public Fabric host with the developer experience on MSIT too", () => {
+    expect(getFabricEnvironment()).toBe("msit");
+    expect(fabricLinks.copyJob("ws", "job")).toBe(
+      "https://app.fabric.microsoft.com/groups/ws/copyjobs/job?experience=fabric-developer",
+    );
+    expect(fabricLinks.item("ws", "lake", "LakehouseTable")).toBe(
+      "https://app.fabric.microsoft.com/groups/ws/lakehouses/lake?experience=fabric-developer",
+    );
+    expect(fabricLinks.item("ws", "dw", "DataWarehouseTable")).toBe(
+      "https://app.fabric.microsoft.com/groups/ws/datawarehouses/dw?experience=fabric-developer",
+    );
+    expect(fabricLinks.item("ws", "other", undefined)).toBe(
+      "https://app.fabric.microsoft.com/groups/ws?experience=fabric-developer",
+    );
   });
 });
 describe("listFabricWorkspaces", () => {

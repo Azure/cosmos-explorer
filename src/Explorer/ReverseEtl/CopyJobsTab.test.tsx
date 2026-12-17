@@ -1,9 +1,10 @@
 import "@testing-library/jest-dom";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { CommandButtonComponentProps } from "Explorer/Controls/CommandButton/CommandButtonComponent";
 import { CopyJobsTab } from "Explorer/ReverseEtl/CopyJobsTab";
 import { CopyJobDraftV1, discardDraft, loadDraft } from "Explorer/ReverseEtl/copyJobDraft";
 import { CopyJobRow, CopyJobScanEvent, readWorkspaceCopyJobs, scanCopyJobs } from "Explorer/ReverseEtl/copyJobScan";
-import { FabricAuthenticationRequiredError, acquireToken, isTestTokenAllowed } from "Utils/FabricWorkspaces";
+import { FabricAuthenticationRequiredError, acquireToken } from "Utils/FabricWorkspaces";
 import {
   cancelJobInstance,
   deleteCopyJob,
@@ -12,6 +13,7 @@ import {
   runCopyJob,
 } from "Utils/ReverseEtlApi";
 import { getRoleAssignmentPermissions, removeContainerAccess } from "Utils/ReverseEtlCosmosAccess";
+import { logConsoleError } from "Utils/NotificationConsoleUtils";
 import { useSidePanel } from "hooks/useSidePanel";
 import React from "react";
 
@@ -34,6 +36,7 @@ jest.mock("Utils/FabricWorkspaces", () => ({
   isTestTokenAllowed: jest.fn(),
 }));
 jest.mock("Utils/MsalUtils", () => ({ getMsalInstance: jest.fn() }));
+jest.mock("Utils/NotificationConsoleUtils", () => ({ logConsoleError: jest.fn() }));
 jest.mock("Common/Logger", () => ({ logError: jest.fn() }));
 
 const openSidePanel = useSidePanel.getState().openSidePanel;
@@ -71,7 +74,29 @@ const draft: CopyJobDraftV1 = {
 
 const scriptScan = (...events: CopyJobScanEvent[]) =>
   jest.mocked(scanCopyJobs).mockImplementationOnce(async (_token, _target, emit) => events.forEach(emit));
-const renderTab = () => render(<CopyJobsTab databaseId="sales" containerId="orders" />);
+const renderTab = () => {
+  const Harness = () => {
+    const [buttons, setButtons] = React.useState<CommandButtonComponentProps[]>([]);
+    return (
+      <>
+        <div role="toolbar" aria-label="Data Explorer">
+          {buttons.map((button) => (
+            <button
+              key={button.commandButtonLabel}
+              id={button.id}
+              onClick={(event) => button.onCommandClick?.(event)}
+              disabled={button.disabled}
+            >
+              {button.commandButtonLabel}
+            </button>
+          ))}
+        </div>
+        <CopyJobsTab databaseId="sales" containerId="orders" onCommandBarButtonsChange={setButtons} />
+      </>
+    );
+  };
+  return render(<Harness />);
+};
 const waitForScan = async (count: number) => {
   await waitFor(() => expect(scanCopyJobs).toHaveBeenCalledTimes(count));
   await act(async () => {
@@ -90,7 +115,6 @@ beforeEach(() => {
   mockOpenSidePanel.mockImplementation(openSidePanel);
   useSidePanel.setState({ isOpen: false, openSidePanel: mockOpenSidePanel });
   jest.mocked(acquireToken).mockResolvedValue("token");
-  jest.mocked(isTestTokenAllowed).mockReturnValue(false);
   jest.mocked(listJobInstances).mockResolvedValue([]);
   jest.mocked(loadDraft).mockReturnValue(undefined);
 });
@@ -242,25 +266,40 @@ it("links to Fabric and displays each matching job with its latest run", async (
   jest.mocked(listJobInstances).mockResolvedValueOnce([completed]).mockResolvedValueOnce([]);
   renderTab();
   const daily = within(await screen.findByRole("row", { name: /Daily orders/ }));
-  const href = "https://app.fabric.microsoft.com/groups/workspace/copyjobs/daily";
-  expect(daily.getByRole("link", { name: "Daily orders" })).toHaveAttribute("href", href);
-  expect(daily.getByText("Sales workspace")).toBeVisible();
-  expect(daily.getByText("Sales lakehouse / dbo.orders")).toBeVisible();
-  expect(daily.getByText("Sales account")).toBeVisible();
+  const fabricUrl = (path: string) => `https://app.fabric.microsoft.com${path}?experience=fabric-developer`;
+  const href = fabricUrl("/groups/workspace/copyjobs/daily");
+  const lakehouse = fabricUrl("/groups/workspace/lakehouses/source");
   expect(
-    await daily.findByText(`Completed · ${new Date(start).toLocaleString()} – ${new Date(end).toLocaleString()}`),
-  ).toBeVisible();
+    within(screen.getAllByRole("table")[0])
+      .getAllByRole("columnheader")
+      .map((header) => header.textContent),
+  ).toEqual(["Name", "Source in Fabric", "Connection", "Last run", "Actions"]);
+  expect(daily.getByRole("link", { name: "Daily orders" })).toHaveAttribute("href", href);
+  expect(daily.getByText("Workspace:")).toBeVisible();
+  expect(daily.getByText("OneLake Artifact:")).toBeVisible();
+  expect(daily.getByText("Table:")).toBeVisible();
+  expect(daily.getByRole("link", { name: "Sales workspace" })).toHaveAttribute("href", fabricUrl("/groups/workspace"));
+  expect(daily.getByRole("link", { name: "Sales lakehouse" })).toHaveAttribute("href", lakehouse);
+  expect(daily.getByRole("link", { name: "dbo.orders" })).toHaveAttribute("href", lakehouse);
+  expect(daily.getByRole("link", { name: "Sales account" })).toHaveAttribute("href", fabricUrl("/groups/me/gateways"));
+  expect(await daily.findByText("Completed")).toBeVisible();
+  expect(daily.getByText(`${new Date(start).toLocaleString()} – ${new Date(end).toLocaleString()}`)).toBeVisible();
   expect(within(screen.getByRole("row", { name: /Weekly orders/ })).getByText("Never run")).toBeVisible();
-  expect(screen.getByRole("link", { name: "Manage connections" })).toHaveAttribute(
-    "href",
-    "https://app.fabric.microsoft.com/groups/me/gateways",
-  );
+  const manage = screen.getByRole("link", { name: "Manage connections" });
+  expect(manage).toHaveAttribute("href", fabricUrl("/groups/me/gateways"));
+  expect(manage.querySelector("svg")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "New copy job" })).toBeEnabled();
   expect(screen.queryByText("Set test tokens")).not.toBeInTheDocument();
+  expect(screen.getByRole("toolbar", { name: "Data Explorer" })).toContainElement(
+    screen.getByRole("button", { name: "New copy job" }),
+  );
+  expect(screen.queryByRole("toolbar", { name: "OneLake copy jobs" })).not.toBeInTheDocument();
 
   fireEvent.click(daily.getByRole("button", { name: "Actions" }));
   expect(screen.getByRole("menuitem", { name: "Cancel run" })).toHaveAttribute("aria-disabled", "true");
-  expect(screen.getByRole("menuitem", { name: "Open in Fabric" })).toHaveAttribute("href", href);
+  const openInFabric = screen.getByRole("menuitem", { name: "Open in Fabric" });
+  expect(openInFabric).toHaveAttribute("href", href);
+  expect(openInFabric.querySelector("svg")).toBeInTheDocument();
 }, 30000);
 
 it("groups unconfirmed jobs separately and offers a retry for each incomplete scan count", async () => {
@@ -279,7 +318,8 @@ it("groups unconfirmed jobs separately and offers a retry for each incomplete sc
   ).toBeVisible();
   const unconfirmed = within(screen.getAllByRole("table")[1]);
   expect(unconfirmed.getByRole("link", { name: "Daily orders" })).toBeVisible();
-  expect(unconfirmed.getByText("source / dbo.orders")).toBeVisible();
+  expect(unconfirmed.getByRole("link", { name: "source" })).toBeVisible();
+  expect(unconfirmed.getByRole("link", { name: "dbo.orders" })).toBeVisible();
   expect(await unconfirmed.findByText("Never run")).toBeVisible();
   expect(screen.getByText("1 copy jobs couldn't be checked.")).toBeVisible();
   expect(screen.getByText("1 workspaces couldn't be checked.")).toBeVisible();
@@ -301,7 +341,8 @@ it("re-reads only the selected job after running or canceling it", async () => {
     .mockResolvedValueOnce([{ id: "new", status: "InProgress", startTimeUtc: start }]);
   fireEvent.click(daily.getByRole("button", { name: "Actions" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Run now" }));
-  expect(await daily.findByText(`InProgress · ${new Date(start).toLocaleString()}`)).toBeVisible();
+  expect(await daily.findByText("InProgress")).toBeVisible();
+  expect(daily.getByText(new Date(start).toLocaleString())).toBeVisible();
   expect(runCopyJob).toHaveBeenCalledWith("token", "workspace", "daily", expect.anything());
   expect(listJobInstances).toHaveBeenCalledTimes(1);
   expect(listJobInstances).toHaveBeenCalledWith("token", "workspace", "daily", expect.anything());
@@ -333,6 +374,7 @@ it("removes the deleted unconfirmed row and reports a cleanup failure without re
   expect(deleteCopyJob).toHaveBeenCalledWith("token", "workspace", "weekly", expect.anything());
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(screen.queryByText("Weekly orders")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Refresh" })).toHaveFocus();
   expect(await screen.findByRole("link", { name: "Daily orders" })).toBeVisible();
   expect(scanCopyJobs).toHaveBeenCalledTimes(1);
 }, 30000);
@@ -345,7 +387,7 @@ it("shows rows during the scan and aborts the old scan on Refresh and on unmount
   });
   scriptScan({ kind: "match", row: secondRow });
   const { unmount } = renderTab();
-  expect(await screen.findByText("Checking workspaces: 1 of 3")).toBeVisible();
+  expect(screen.getAllByRole("table")[0]).toContainElement(await screen.findByText("Checking workspaces: 1 of 3"));
   expect(screen.getByRole("link", { name: "Daily orders" })).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
   expect(await screen.findByRole("link", { name: "Weekly orders" })).toBeVisible();
@@ -363,6 +405,7 @@ it("offers interactive authorization after an auth error and rescans", async () 
   scriptScan({ kind: "match", row });
   renderTab();
   expect(await screen.findByText(error.message)).toBeVisible();
+  expect(logConsoleError).toHaveBeenCalledWith(expect.stringContaining(`OneLake copy jobs: ${error.message}`));
   fireEvent.click(screen.getByRole("button", { name: "Authorize" }));
   expect(await screen.findByRole("link", { name: "Daily orders" })).toBeVisible();
   expect(acquireToken).toHaveBeenCalledWith("fabric", true);

@@ -1,4 +1,5 @@
 import * as ViewModels from "Contracts/ViewModels";
+import { CommandButtonComponentProps } from "Explorer/Controls/CommandButton/CommandButtonComponent";
 import { CopyJobsTab } from "Explorer/ReverseEtl/CopyJobsTab";
 import TabsBase from "Explorer/Tabs/TabsBase";
 import { t } from "Localization/t";
@@ -6,9 +7,26 @@ import { useTabs } from "hooks/useTabs";
 import React from "react";
 
 export class ReverseEtlCopyJobsTab extends TabsBase {
+  private commandBarButtons: CommandButtonComponentProps[] = [];
+
   public render(): JSX.Element {
-    return <CopyJobsTab databaseId={this.collection.databaseId} containerId={this.collection.id()} />;
+    return (
+      <CopyJobsTab
+        databaseId={this.collection.databaseId}
+        containerId={this.collection.id()}
+        onCommandBarButtonsChange={this.setCommandBarButtons}
+      />
+    );
   }
+
+  protected getTabsButtons(): CommandButtonComponentProps[] {
+    return this.commandBarButtons;
+  }
+
+  private setCommandBarButtons = (buttons: CommandButtonComponentProps[]): void => {
+    this.commandBarButtons = buttons;
+    this.updateNavbarWithTabsButtons();
+  };
 }
 
 export const openReverseEtlCopyJobsTab = (collection: ViewModels.Collection): void => {

@@ -1,5 +1,7 @@
 import {
+  Body1Strong,
   Button,
+  Caption1,
   Dialog,
   DialogActions,
   DialogBody,
@@ -13,35 +15,37 @@ import {
   MenuPopover,
   MenuTrigger,
   MessageBar,
+  MessageBarActions,
   MessageBarBody,
+  makeStyles,
+  mergeClasses,
   Spinner,
   Table,
   TableBody,
   TableCell,
+  TableCellLayout,
   TableHeader,
   TableHeaderCell,
   TableRow,
-  Toolbar,
+  tokens,
 } from "@fluentui/react-components";
-import { MoreHorizontalRegular } from "@fluentui/react-icons";
+import { MoreHorizontalRegular, OpenRegular } from "@fluentui/react-icons";
 import { stringifyError } from "Common/stringifyError";
-import { ReverseEtlPanel } from "Explorer/Panes/ReverseEtlPanel";
+import { CommandButtonComponentProps } from "Explorer/Controls/CommandButton/CommandButtonComponent";
 import { CreateCopyJobPanel } from "Explorer/ReverseEtl/CreateCopyJobPanel";
 import { DeleteCopyJobDialog } from "Explorer/ReverseEtl/DeleteCopyJobDialog";
 import { CopyJobDraftV1, discardDraft, loadDraft } from "Explorer/ReverseEtl/copyJobDraft";
 import { CopyJobRow, scanCopyJobs } from "Explorer/ReverseEtl/copyJobScan";
+import { reportError } from "Explorer/ReverseEtl/reportError";
 import { CosmosFluentProvider } from "Explorer/Theme/ThemeUtil";
 import { t } from "Localization/t";
 import { userContext } from "UserContext";
-import {
-  FabricAuthenticationRequiredError,
-  acquireToken,
-  getFabricEndpoints,
-  isTestTokenAllowed,
-} from "Utils/FabricWorkspaces";
+import { FabricAuthenticationRequiredError, acquireToken, fabricLinks } from "Utils/FabricWorkspaces";
 import { JobInstance, cancelJobInstance, listJobInstances, runCopyJob } from "Utils/ReverseEtlApi";
 import { useSidePanel } from "hooks/useSidePanel";
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import AddIcon from "../../../images/Add.svg";
+import RefreshIcon from "../../../images/refresh-cosmos.svg";
 
 interface ListedJob {
   row: CopyJobRow;
@@ -50,23 +54,94 @@ interface ListedJob {
   latest?: JobInstance | null;
 }
 
-const lastRunText = (latest: ListedJob["latest"]): string => {
+const useStyles = makeStyles({
+  manageConnections: {
+    display: "flex",
+    justifyContent: "flex-end",
+    marginBottom: tokens.spacingVerticalM,
+  },
+  externalLink: {
+    alignItems: "center",
+    display: "inline-flex",
+    gap: tokens.spacingHorizontalXS,
+  },
+  unfinishedMessage: {
+    marginBottom: tokens.spacingVerticalL,
+    marginTop: tokens.spacingVerticalL,
+  },
+  jobsTable: {
+    minWidth: "800px",
+    width: "100%",
+  },
+  tableCell: {
+    hyphens: "auto",
+    overflowWrap: "anywhere",
+    whiteSpace: "normal",
+  },
+  tableHeaderCell: {
+    whiteSpace: "nowrap",
+  },
+  sourceCell: {
+    display: "flex",
+    flexDirection: "column",
+    gap: tokens.spacingVerticalXS,
+  },
+  sourceLine: {
+    alignItems: "baseline",
+    display: "grid",
+    gap: tokens.spacingHorizontalXS,
+    gridTemplateColumns: "max-content minmax(0, 1fr)",
+  },
+  sourceLabel: {
+    fontWeight: tokens.fontWeightSemibold,
+  },
+  lastRunCell: {
+    display: "flex",
+    flexDirection: "column",
+    gap: tokens.spacingVerticalXXS,
+  },
+  lastRunTime: {
+    color: tokens.colorNeutralForeground2,
+  },
+  lastRunTableCell: {
+    minWidth: "280px",
+    whiteSpace: "nowrap",
+  },
+  actionColumn: {
+    maxWidth: "48px",
+    minWidth: "48px",
+    textAlign: "center",
+    width: "48px",
+  },
+});
+
+interface CopyJobsTabProps {
+  databaseId: string;
+  containerId: string;
+  onCommandBarButtonsChange?: (buttons: CommandButtonComponentProps[]) => void;
+}
+
+const refreshButtonId = "reverseEtlRefreshButton";
+
+const lastRunDisplay = (latest: ListedJob["latest"]): { status: string; time?: string } => {
   if (!latest) {
-    return latest === null ? t("reverseEtl.copyJobs.neverRun") : "";
+    return { status: latest === null ? t("reverseEtl.copyJobs.neverRun") : "" };
   }
   const start = latest.startTimeUtc ? new Date(latest.startTimeUtc).toLocaleString() : "";
-  return latest.endTimeUtc
-    ? t("reverseEtl.copyJobs.lastRunValue", {
-        status: latest.status,
-        start,
-        end: new Date(latest.endTimeUtc).toLocaleString(),
-      })
-    : t("reverseEtl.copyJobs.lastRunStarted", { status: latest.status, start });
+  return {
+    status: latest.status,
+    time: latest.endTimeUtc
+      ? t("reverseEtl.copyJobs.lastRunTime", {
+          start,
+          end: new Date(latest.endTimeUtc).toLocaleString(),
+        })
+      : t("reverseEtl.copyJobs.lastRunStartedAt", { start }),
+  };
 };
 
-export const CopyJobsTab: React.FC<{ databaseId: string; containerId: string }> = ({ databaseId, containerId }) => {
+export const CopyJobsTab: React.FC<CopyJobsTabProps> = ({ databaseId, containerId, onCommandBarButtonsChange }) => {
+  const styles = useStyles();
   const controller = useRef<AbortController>();
-  const refreshButton = useRef<HTMLButtonElement>(null);
   const firstScan = useRef(true);
   const copyJobPaneOpen = useRef(false);
   const paneReachedCreate = useRef(false);
@@ -81,7 +156,6 @@ export const CopyJobsTab: React.FC<{ databaseId: string; containerId: string }> 
   const [draft, setDraft] = useState<CopyJobDraftV1>();
   const [promptOpen, setPromptOpen] = useState(false);
   const [autoOpen, setAutoOpen] = useState<{ draft?: CopyJobDraftV1 }>();
-  const { portal } = getFabricEndpoints();
   const actionsLabel = t("containerCopy.monitorJobs.columns.actions");
   const getTarget = useCallback(
     () => ({
@@ -97,6 +171,11 @@ export const CopyJobsTab: React.FC<{ databaseId: string; containerId: string }> 
     setJobs((current) => current.map((job) => (job.row === row ? { ...job, ...change } : job)));
   }, []);
 
+  const showError = useCallback((err: unknown) => {
+    reportError(t("reverseEtl.copyJobs.tabTitle"), err);
+    setError(err);
+  }, []);
+
   const readLatest = useCallback(
     async (token: string, row: CopyJobRow, signal: AbortSignal) => {
       try {
@@ -107,11 +186,11 @@ export const CopyJobsTab: React.FC<{ databaseId: string; containerId: string }> 
       } catch (err) {
         if (!signal.aborted) {
           updateRow(row, { busy: false });
-          setError(err);
+          showError(err);
         }
       }
     },
-    [updateRow],
+    [showError, updateRow],
   );
 
   const scan = useCallback(
@@ -159,6 +238,7 @@ export const CopyJobsTab: React.FC<{ databaseId: string; containerId: string }> 
                 setUnreadable((count) => count + 1);
                 break;
               case "workspaceFailed":
+                reportError(`${t("reverseEtl.copyJobs.tabTitle")}: ${event.workspace.displayName}`, event.error);
                 setWorkspacesFailed((count) => count + 1);
                 break;
             }
@@ -168,7 +248,7 @@ export const CopyJobsTab: React.FC<{ databaseId: string; containerId: string }> 
       } catch (err) {
         if (!signal.aborted) {
           failed = true;
-          setError(err);
+          showError(err);
         }
       } finally {
         if (!signal.aborted) {
@@ -182,7 +262,7 @@ export const CopyJobsTab: React.FC<{ databaseId: string; containerId: string }> 
         }
       }
     },
-    [getTarget, readLatest],
+    [getTarget, readLatest, showError],
   );
 
   useEffect(() => {
@@ -232,7 +312,7 @@ export const CopyJobsTab: React.FC<{ databaseId: string; containerId: string }> 
         "600px",
       );
     },
-    [getTarget, jobs, scan],
+    [getTarget, jobs],
   );
   useEffect(() => {
     if (autoOpen) {
@@ -242,6 +322,34 @@ export const CopyJobsTab: React.FC<{ databaseId: string; containerId: string }> 
       }
     }
   }, [autoOpen, openPanel, promptOpen]);
+
+  const refresh = useCallback(() => {
+    setSelectedId(undefined);
+    void scan();
+  }, [scan]);
+
+  useEffect(() => {
+    onCommandBarButtonsChange?.([
+      {
+        iconSrc: AddIcon,
+        iconAlt: t("reverseEtl.copyJobs.newCopyJob"),
+        onCommandClick: () => (draft ? setPromptOpen(true) : openPanel()),
+        commandButtonLabel: t("reverseEtl.copyJobs.newCopyJob"),
+        ariaLabel: t("reverseEtl.copyJobs.newCopyJob"),
+        hasPopup: true,
+      },
+      {
+        id: refreshButtonId,
+        iconSrc: RefreshIcon,
+        iconAlt: t("common.refresh"),
+        onCommandClick: refresh,
+        commandButtonLabel: t("common.refresh"),
+        ariaLabel: t("common.refresh"),
+        hasPopup: false,
+      },
+    ]);
+    return () => onCommandBarButtonsChange?.([]);
+  }, [draft, onCommandBarButtonsChange, openPanel, refresh]);
 
   const runOrCancel = async (row: CopyJobRow, cancelId?: string) => {
     const signal = controller.current?.signal;
@@ -263,45 +371,81 @@ export const CopyJobsTab: React.FC<{ databaseId: string; containerId: string }> 
     } catch (err) {
       if (!signal.aborted) {
         updateRow(row, { busy: false });
-        setError(err);
+        showError(err);
       }
     }
   };
 
-  const renderTable = (entries: ListedJob[]) => (
-    <Table>
+  const renderLink = (href: string, text: string) => (
+    <Link href={href} target="_blank" rel="noopener noreferrer">
+      {text}
+    </Link>
+  );
+  const renderLinkCell = (href: string | undefined, text: string) => (
+    <TableCell className={styles.tableCell}>
+      <TableCellLayout>{href ? renderLink(href, text) : text}</TableCellLayout>
+    </TableCell>
+  );
+  const columns = [
+    { label: t("reverseEtl.copyJobs.name") },
+    { label: t("reverseEtl.copyJobs.sourceInFabric") },
+    { label: t("reverseEtl.copyJobs.connection") },
+    { className: styles.lastRunTableCell, label: t("reverseEtl.copyJobs.lastRun") },
+    { className: styles.actionColumn, label: actionsLabel },
+  ];
+
+  const renderTable = (entries: ListedJob[], showScan: boolean) => (
+    <Table className={styles.jobsTable} size="small">
       <TableHeader>
         <TableRow>
-          <TableHeaderCell>{t("reverseEtl.copyJobs.name")}</TableHeaderCell>
-          <TableHeaderCell>{t("reverseEtl.copyJobs.workspace")}</TableHeaderCell>
-          <TableHeaderCell>{t("reverseEtl.copyJobs.source")}</TableHeaderCell>
-          <TableHeaderCell>{t("reverseEtl.copyJobs.connection")}</TableHeaderCell>
-          <TableHeaderCell>{t("reverseEtl.copyJobs.lastRun")}</TableHeaderCell>
-          <TableHeaderCell>{actionsLabel}</TableHeaderCell>
+          {columns.map((column) => (
+            <TableHeaderCell className={mergeClasses(styles.tableHeaderCell, column.className)} key={column.label}>
+              {column.label}
+            </TableHeaderCell>
+          ))}
         </TableRow>
       </TableHeader>
       <TableBody>
         {entries.map(({ row, latest, busy }) => {
           const { workspace, job, sourceItem, summary, activity, connection } = row;
-          const href = `${portal}/groups/${workspace.id}/copyjobs/${job.id}`;
-          const item = sourceItem?.displayName ?? summary.sourceItemId ?? "";
+          const href = fabricLinks.copyJob(workspace.id, job.id);
+          const itemId = sourceItem?.id ?? summary.sourceItemId;
+          const itemHref =
+            itemId &&
+            fabricLinks.item(summary.sourceWorkspaceId ?? workspace.id, itemId, sourceItem?.type ?? summary.sourceType);
           const table = activity.schema ? `${activity.schema}.${activity.table}` : activity.table;
+          const lastRun = lastRunDisplay(latest);
           return (
             <TableRow
               key={`${workspace.id}/${job.id}`}
               aria-selected={selectedId === job.id}
               appearance={selectedId === job.id ? "brand" : "none"}
             >
-              <TableCell>
-                <Link href={href} target="_blank" rel="noopener noreferrer">
-                  {job.displayName}
-                </Link>
+              {renderLinkCell(href, job.displayName)}
+              <TableCell className={mergeClasses(styles.tableCell, styles.lastRunTableCell)}>
+                <div className={styles.sourceCell}>
+                  <div className={styles.sourceLine}>
+                    <span className={styles.sourceLabel}>{t("reverseEtl.copyJobs.workspace")}:</span>
+                    {renderLink(fabricLinks.workspace(workspace.id), workspace.displayName)}
+                  </div>
+                  <div className={styles.sourceLine}>
+                    <span className={styles.sourceLabel}>{t("reverseEtl.copyJobs.oneLakeArtifact")}:</span>
+                    {itemHref ? renderLink(itemHref, sourceItem?.displayName ?? itemId ?? "") : itemId}
+                  </div>
+                  <div className={styles.sourceLine}>
+                    <span className={styles.sourceLabel}>{t("reverseEtl.create.table")}:</span>
+                    {itemHref ? renderLink(itemHref, table) : table}
+                  </div>
+                </div>
               </TableCell>
-              <TableCell>{workspace.displayName}</TableCell>
-              <TableCell>{`${item} / ${table}`}</TableCell>
-              <TableCell>{connection?.displayName ?? ""}</TableCell>
-              <TableCell>{lastRunText(latest)}</TableCell>
-              <TableCell>
+              {renderLinkCell(connection && fabricLinks.connections(), connection?.displayName ?? "")}
+              <TableCell className={styles.tableCell}>
+                <div className={styles.lastRunCell}>
+                  <Body1Strong>{lastRun.status}</Body1Strong>
+                  {lastRun.time && <Caption1 className={styles.lastRunTime}>{lastRun.time}</Caption1>}
+                </div>
+              </TableCell>
+              <TableCell className={styles.actionColumn}>
                 <Menu>
                   <MenuTrigger disableButtonEnhancement>
                     <Button appearance="subtle" icon={<MoreHorizontalRegular />} aria-label={actionsLabel} />
@@ -317,7 +461,12 @@ export const CopyJobsTab: React.FC<{ databaseId: string; containerId: string }> 
                       >
                         {t("reverseEtl.copyJobs.cancelRun")}
                       </MenuItem>
-                      <MenuItemLink href={href} target="_blank" rel="noopener noreferrer">
+                      <MenuItemLink
+                        href={href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        secondaryContent={<OpenRegular aria-hidden />}
+                      >
                         {t("reverseEtl.copyJobs.openInFabric")}
                       </MenuItemLink>
                       <MenuItem onClick={() => setDeleteRow(row)}>{t("common.delete")}</MenuItem>
@@ -328,6 +477,19 @@ export const CopyJobsTab: React.FC<{ databaseId: string; containerId: string }> 
             </TableRow>
           );
         })}
+        {showScan && (
+          <TableRow>
+            <TableCell colSpan={columns.length}>
+              <Spinner
+                size="tiny"
+                labelPosition="after"
+                label={
+                  progress ? t("reverseEtl.copyJobs.progress", progress) : t("reverseEtl.copyJobs.progressStarting")
+                }
+              />
+            </TableCell>
+          </TableRow>
+        )}
       </TableBody>
     </Table>
   );
@@ -335,39 +497,47 @@ export const CopyJobsTab: React.FC<{ databaseId: string; containerId: string }> 
   const unconfirmed = jobs.filter((job) => job.unconfirmed);
   return (
     <CosmosFluentProvider style={{ padding: 16, overflow: "auto", height: "100%" }}>
-      <Toolbar aria-label={t("reverseEtl.copyJobs.tabTitle")} style={{ gap: 8 }}>
-        <Button onClick={() => (draft ? setPromptOpen(true) : openPanel())}>
-          {t("reverseEtl.copyJobs.newCopyJob")}
-        </Button>
-        <Button
-          ref={refreshButton}
-          onClick={() => {
-            setSelectedId(undefined);
-            void scan();
-          }}
+      {draft?.source && (
+        <MessageBar className={styles.unfinishedMessage}>
+          <MessageBarBody>
+            {t("reverseEtl.resume.banner", {
+              item: draft.source.itemName,
+              table: draft.source.schema ? `${draft.source.schema}.${draft.source.table}` : draft.source.table,
+              step: {
+                source: t("reverseEtl.copyJobs.source"),
+                job: t("reverseEtl.create.stepJob"),
+                review: t("reverseEtl.create.stepReview"),
+                progress: t("common.create"),
+              }[draft.step],
+            })}
+          </MessageBarBody>
+          <MessageBarActions>
+            <Button size="small" onClick={() => openPanel(draft)}>
+              {t("reverseEtl.resume.resume")}
+            </Button>
+            <Button
+              size="small"
+              onClick={() => {
+                discardDraft(getTarget());
+                setDraft(undefined);
+              }}
+            >
+              {t("reverseEtl.resume.discard")}
+            </Button>
+          </MessageBarActions>
+        </MessageBar>
+      )}
+      <div className={styles.manageConnections}>
+        <Link
+          className={styles.externalLink}
+          href={fabricLinks.connections()}
+          target="_blank"
+          rel="noopener noreferrer"
         >
-          {t("common.refresh")}
-        </Button>
-        <Link href={`${portal}/groups/me/gateways`} target="_blank" rel="noopener noreferrer">
           {t("reverseEtl.copyJobs.manageConnections")}
+          <OpenRegular aria-hidden />
         </Link>
-        {isTestTokenAllowed() && (
-          <Link
-            as="button"
-            onClick={() =>
-              useSidePanel
-                .getState()
-                .openSidePanel(
-                  t("reverseEtl.title"),
-                  <ReverseEtlPanel databaseId={databaseId} containerId={containerId} />,
-                  "600px",
-                )
-            }
-          >
-            {t("reverseEtl.copyJobs.setTestTokens")}
-          </Link>
-        )}
-      </Toolbar>
+      </div>
       {deleteRow && (
         <DeleteCopyJobDialog
           row={deleteRow}
@@ -376,8 +546,12 @@ export const CopyJobsTab: React.FC<{ databaseId: string; containerId: string }> 
           onDeleted={(cleanupError) => {
             setJobs((current) => current.filter(({ row }) => row !== deleteRow));
             setDeleteRow(undefined);
-            setError(cleanupError);
-            refreshButton.current?.focus();
+            if (cleanupError === undefined) {
+              setError(undefined);
+            } else {
+              showError(cleanupError);
+            }
+            document.getElementById(refreshButtonId)?.focus();
           }}
         />
       )}
@@ -410,53 +584,27 @@ export const CopyJobsTab: React.FC<{ databaseId: string; containerId: string }> 
           </DialogBody>
         </DialogSurface>
       </Dialog>
-      {scanning && <Spinner size="small" label={progress && t("reverseEtl.copyJobs.progress", progress)} />}
       {error !== undefined && error !== null && (
         <MessageBar intent="error">
-          <MessageBarBody>
-            {error instanceof Error ? error.message : stringifyError(error)}{" "}
-            {error instanceof FabricAuthenticationRequiredError && (
+          <MessageBarBody>{error instanceof Error ? error.message : stringifyError(error)}</MessageBarBody>
+          {error instanceof FabricAuthenticationRequiredError && (
+            <MessageBarActions>
               <Button size="small" onClick={() => scan(true)}>
                 {t("reverseEtl.checks.authorize")}
               </Button>
-            )}
-          </MessageBarBody>
+            </MessageBarActions>
+          )}
         </MessageBar>
       )}
-      {draft?.source && (
-        <MessageBar>
-          <MessageBarBody>
-            {t("reverseEtl.resume.banner", {
-              item: draft.source.itemName,
-              table: draft.source.schema ? `${draft.source.schema}.${draft.source.table}` : draft.source.table,
-              step: {
-                source: t("reverseEtl.copyJobs.source"),
-                job: t("reverseEtl.create.stepJob"),
-                review: t("reverseEtl.create.stepReview"),
-                progress: t("common.create"),
-              }[draft.step],
-            })}{" "}
-            <Button size="small" onClick={() => openPanel(draft)}>
-              {t("reverseEtl.resume.resume")}
-            </Button>{" "}
-            <Button
-              size="small"
-              onClick={() => {
-                discardDraft(getTarget());
-                setDraft(undefined);
-              }}
-            >
-              {t("reverseEtl.resume.discard")}
-            </Button>
-          </MessageBarBody>
-        </MessageBar>
+      {renderTable(
+        jobs.filter((job) => !job.unconfirmed),
+        scanning,
       )}
-      {renderTable(jobs.filter((job) => !job.unconfirmed))}
       {unconfirmed.length > 0 && (
         <>
           <h3>{t("reverseEtl.copyJobs.unconfirmedTitle")}</h3>
           <p>{t("reverseEtl.copyJobs.unconfirmedHint")}</p>
-          {renderTable(unconfirmed)}
+          {renderTable(unconfirmed, false)}
         </>
       )}
       {!scanning && !error && !jobs.length && <p>{t("reverseEtl.copyJobs.empty")}</p>}

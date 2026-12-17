@@ -1,6 +1,8 @@
 import "@testing-library/jest-dom";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { ARMError } from "Utils/arm/request";
 import { acquireToken, FabricAuthenticationRequiredError } from "Utils/FabricWorkspaces";
+import { logConsoleInfo } from "Utils/NotificationConsoleUtils";
 import { listConnections, listItems, listOneLakeTables } from "Utils/ReverseEtlApi";
 import React from "react";
 import { CreateCopyJobPanel } from "./CreateCopyJobPanel";
@@ -26,6 +28,10 @@ jest.mock("Utils/ReverseEtlApi", () => ({
 jest.mock("Utils/ReverseEtlCosmosAccess", () => ({}));
 jest.mock("Utils/MsalUtils", () => ({ getMsalInstance: jest.fn() }));
 jest.mock("Common/Logger", () => ({ logError: jest.fn() }));
+jest.mock("Utils/NotificationConsoleUtils", () => ({
+  logConsoleError: jest.fn(),
+  logConsoleInfo: jest.fn(),
+}));
 
 jest.setTimeout(15000);
 
@@ -77,7 +83,14 @@ const showPanel = async (existingRows: CopyJobRow[] = [], savedDraft?: CopyJobDr
       />,
     );
   });
-const button = (name: string) => screen.getByText(name, { selector: "button" });
+// Footer and step buttons; the breadcrumb's step buttons share labels such as "Create".
+const button = (name: string) => {
+  const matches = screen.getAllByText(name, { selector: "button" }).filter((element) => !element.closest("nav"));
+  expect(matches).toHaveLength(1);
+  return matches[0];
+};
+const stepButton = (name: string) => within(screen.getByRole("navigation")).getByRole("button", { name });
+const fabricUrl = (path: string) => `https://app.fabric.microsoft.com${path}?experience=fabric-developer`;
 const click = (name: string) =>
   act(async () => {
     fireEvent.click(button(name));
@@ -89,9 +102,15 @@ const pick = async (label: string, value: string) => {
   });
 };
 const selectSource = async () => {
-  await pick("Workspace", workspace.displayName);
-  await pick("Lakehouse or warehouse", item.displayName);
-  await pick("Table", "dbo.source");
+  if (!screen.getByRole("combobox", { name: "Workspace" }).textContent?.includes(workspace.displayName)) {
+    await pick("Workspace", workspace.displayName);
+  }
+  if (!screen.getByRole("combobox", { name: "Lakehouse or warehouse" }).textContent?.includes(item.displayName)) {
+    await pick("Lakehouse or warehouse", item.displayName);
+  }
+  if (!screen.getByRole("combobox", { name: "Table" }).textContent?.includes("dbo.source")) {
+    await pick("Table", "dbo.source");
+  }
 };
 const review = async (run = true) => {
   await selectSource();
@@ -112,8 +131,13 @@ describe("resuming a draft", () => {
   it("restores a valid draft on Review with the saved job settings", async () => {
     await showPanel([], draft);
     expect(await screen.findByText("Saved job")).toBeVisible();
-    expect(screen.getByText("Review")).toHaveAttribute("aria-current", "step");
-    expect(screen.getByText("Sales workspace / Sales lakehouse / dbo.source")).toBeVisible();
+    expect(stepButton("Review")).toHaveAttribute("aria-current", "step");
+    expect(screen.getByRole("link", { name: "Sales workspace" })).toHaveAttribute("href", fabricUrl("/groups/ws"));
+    expect(screen.getByRole("link", { name: "Sales lakehouse" })).toHaveAttribute(
+      "href",
+      fabricUrl("/groups/ws/lakehouses/lake"),
+    );
+    expect(screen.getByRole("link", { name: "dbo.source" })).toBeVisible();
     expect(screen.getByText("Doesn't run after creation")).toBeVisible();
     expect(button("Create")).toBeEnabled();
   });
@@ -122,7 +146,7 @@ describe("resuming a draft", () => {
     jest.mocked(listOneLakeTables).mockResolvedValue({ schemas: 1, tables: [otherTable] });
     await showPanel([], draft);
     expect(await screen.findByText("The table dbo.source no longer exists in Sales lakehouse.")).toBeVisible();
-    expect(screen.getByText("Source")).toHaveAttribute("aria-current", "step");
+    expect(stepButton("Select source")).toHaveAttribute("aria-current", "step");
     expect(screen.getByRole("combobox", { name: "Workspace" })).toHaveTextContent("Sales workspace");
     expect(screen.getByRole("combobox", { name: "Lakehouse or warehouse" })).toHaveTextContent("Sales lakehouse");
     await pick("Table", "finance.source");
@@ -144,7 +168,7 @@ describe("resuming a draft", () => {
       displayName: "Saved job",
       runAfterCreation: false,
     });
-    expect(screen.getByText("Create", { selector: "li" })).toHaveAttribute("aria-current", "step");
+    expect(stepButton("Create")).toHaveAttribute("aria-current", "step");
     expect(screen.getByText("Already in place")).toBeVisible();
   });
 
@@ -188,7 +212,7 @@ describe("resuming a draft", () => {
         "This workspace can no longer be used: You need the Contributor role or higher to create a copy job.",
       ),
     ).toBeVisible();
-    expect(screen.getByText("Source")).toHaveAttribute("aria-current", "step");
+    expect(stepButton("Select source")).toHaveAttribute("aria-current", "step");
   });
 
   it("reports workspace lookup errors using the picker error text", async () => {
@@ -197,7 +221,7 @@ describe("resuming a draft", () => {
     expect(
       await screen.findByText("This workspace can no longer be used: This workspace couldn't be checked: offline"),
     ).toBeVisible();
-    expect(screen.getByText("Source")).toHaveAttribute("aria-current", "step");
+    expect(stepButton("Select source")).toHaveAttribute("aria-current", "step");
   });
 
   it("reports a missing item and blocks an existing duplicate on Source", async () => {
@@ -211,7 +235,7 @@ describe("resuming a draft", () => {
     expect(
       await screen.findByText(/A copy job already copies this table into this container: Existing job/),
     ).toBeVisible();
-    expect(screen.getByText("Source")).toHaveAttribute("aria-current", "step");
+    expect(stepButton("Select source")).toHaveAttribute("aria-current", "step");
     expect(button("Next")).toBeDisabled();
   });
 });
@@ -231,6 +255,21 @@ beforeEach(() => {
   jest.mocked(listOneLakeTables).mockResolvedValue({ schemas: 2, tables: [table, otherTable] });
   jest.mocked(listConnections).mockResolvedValue([]);
   jest.mocked(scanCopyJobs).mockResolvedValue(undefined);
+});
+
+it("uses the requested wizard titles and separates navigation from cancel", async () => {
+  await showPanel();
+  const navigation = screen.getByRole("navigation", { name: "Copy job setup steps" });
+  expect(
+    within(navigation)
+      .getAllByRole("button")
+      .map((step) => step.textContent),
+  ).toEqual(["Select source", "Define job", "Review", "Create"]);
+  const footer = screen.getByRole("toolbar");
+  const groups = within(footer).getAllByRole("presentation");
+  expect(groups).toHaveLength(2);
+  expect(within(groups[0]).getByRole("button", { name: "Next" })).toBeVisible();
+  expect(within(groups[1]).getByRole("button", { name: "Cancel" })).toBeVisible();
 });
 
 it("lists pending workspaces and disables ineligible and failed workspaces with their reasons", async () => {
@@ -253,11 +292,11 @@ it("lists pending workspaces and disables ineligible and failed workspaces with 
   await showPanel();
   const dropdown = screen.getByRole("combobox", { name: /Workspace/ });
   fireEvent.click(dropdown);
-  const pending = screen.getByRole("option", { name: workspace.displayName });
+  const pending = screen.getByRole("option", { name: `${workspace.displayName} Checking workspace…` });
   expect(pending).toHaveAttribute("aria-disabled", "true");
-  expect(within(pending).getByRole("progressbar")).toBeInTheDocument();
+  expect(within(pending).getByRole("progressbar", { name: "Checking workspace…" })).toBeInTheDocument();
   for (const reason of [
-    "My workspace can't have a workspace identity.",
+    "My workspace isn't supported yet.",
     "You need the Contributor role or higher to create a copy job.",
     "No workspace identity. A workspace Admin needs to create one.",
     "The workspace identity can't write to this container, and you can't grant it access.",
@@ -276,7 +315,7 @@ it("blocks a listed duplicate at Source and a newly discovered duplicate at Revi
   expect(screen.getByText(duplicateMessage)).toBeVisible();
   expect(screen.getByRole("link", { name: "Open in Fabric" })).toHaveAttribute(
     "href",
-    "https://app.fabric.microsoft.com/groups/ws/copyjobs/duplicate",
+    fabricUrl("/groups/ws/copyjobs/duplicate"),
   );
   expect(button("Next")).toBeDisabled();
   await pick("Table", "finance.source");
@@ -304,13 +343,30 @@ it("prefills the job name and blocks empty names and names used by any workspace
   await selectSource();
   await click("Next");
   const input = screen.getByRole("textbox", { name: "Copy job name" });
+  expect(input).toHaveAttribute("maxlength", "256");
   expect(input).toHaveValue(name);
   expect(screen.getByRole("switch", { name: "Run after creation" })).toBeChecked();
-  fireEvent.change(input, { target: { value: "" } });
+  fireEvent.change(input, { target: { value: "   " } });
+  expect(screen.getByText("Enter a copy job name.")).toBeVisible();
   expect(button("Next")).toBeDisabled();
-  fireEvent.change(input, { target: { value: otherItem.displayName } });
-  expect(screen.getByText("A copy job named Quarterly report already exists in this workspace.")).toBeVisible();
+  fireEvent.change(input, { target: { value: "quarterly REPORT" } });
+  expect(screen.getByText("A copy job named quarterly REPORT already exists in this workspace.")).toBeVisible();
   expect(button("Next")).toBeDisabled();
+  fireEvent.change(input, { target: { value: "x".repeat(257) } });
+  expect(screen.getByText("Copy job names can't exceed 256 characters.")).toBeVisible();
+  expect(button("Next")).toBeDisabled();
+}, 60000);
+
+it("automatically selects the only available workspace, source item, and table", async () => {
+  jest.mocked(listItems).mockResolvedValue([item]);
+  jest.mocked(listOneLakeTables).mockResolvedValue({ schemas: 1, tables: [table] });
+  await showPanel();
+  await waitFor(() => {
+    expect(screen.getByRole("combobox", { name: "Workspace" })).toHaveTextContent(workspace.displayName);
+    expect(screen.getByRole("combobox", { name: "Lakehouse or warehouse" })).toHaveTextContent(item.displayName);
+    expect(screen.getByRole("combobox", { name: "Table" })).toHaveTextContent("dbo.source");
+  });
+  expect(button("Next")).toBeEnabled();
 }, 60000);
 
 it("reviews only needed changes and checks again when re-entering Review", async () => {
@@ -321,10 +377,13 @@ it("reviews only needed changes and checks again when re-entering Review", async
   });
   await showPanel();
   await review();
-  expect(screen.getByText("Review")).toHaveAttribute("aria-current", "step");
+  expect(stepButton("Review")).toHaveAttribute("aria-current", "step");
   expect(screen.getByText("Create connection Cosmos DB acct · Sales workspace")).toBeVisible();
+  expect(screen.getByText(`Create copy job ${name}`)).toBeVisible();
+  expect(screen.getByText("Start a run of the copy job")).toBeVisible();
   expect(screen.queryByText(/Create a workspace identity|Grant Cosmos DB Built-in/)).not.toBeInTheDocument();
-  expect(screen.getByText("db / orders")).toBeVisible();
+  expect(screen.getByText("acct")).toBeVisible();
+  expect(screen.getByText("db")).toBeVisible();
   expect(screen.getByText("Runs after creation")).toBeVisible();
   await click("Previous");
   jest.mocked(listConnections).mockResolvedValue([
@@ -337,8 +396,66 @@ it("reviews only needed changes and checks again when re-entering Review", async
     },
   ]);
   await click("Next");
-  expect(screen.getByText("No changes needed")).toBeVisible();
+  expect(screen.getByText("Use existing connection Cosmos DB acct · Sales workspace")).toBeVisible();
   expect(button("Create and run")).toBeEnabled();
+}, 60000);
+
+it("refreshes a list without clearing the selection and labels what is loading", async () => {
+  await showPanel();
+  await selectSource();
+  let finish: (value: { schemas: number; tables: (typeof table)[] }) => void = () => undefined;
+  jest.mocked(listOneLakeTables).mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Refresh tables" }));
+  });
+  expect(screen.getByText("Loading tables…")).toBeVisible();
+  await act(async () => finish({ schemas: 1, tables: [{ ...table }] }));
+  expect(screen.queryByText("Loading tables…")).not.toBeInTheDocument();
+  expect(screen.getByRole("combobox", { name: "Table" })).toHaveTextContent("dbo.source");
+  expect(button("Next")).toBeEnabled();
+  expect(listOneLakeTables).toHaveBeenCalledTimes(2);
+}, 60000);
+
+it("goes back from the breadcrumb and the review edit buttons, but not forward", async () => {
+  await showPanel();
+  await review();
+  expect(stepButton("Create")).toHaveAttribute("aria-disabled", "true");
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Edit job" }));
+  });
+  expect(screen.getByRole("textbox", { name: "Copy job name" })).toHaveValue(name);
+  await act(async () => {
+    fireEvent.click(stepButton("Select source"));
+  });
+  expect(stepButton("Select source")).toHaveAttribute("aria-current", "step");
+  expect(screen.getByRole("combobox", { name: "Table" })).toHaveTextContent("dbo.source");
+}, 60000);
+
+it("marks a failed step in red and explains how to recover from an expired Azure sign-in", async () => {
+  const expired = new ARMError("The access token expiry UTC time is earlier than current UTC time.");
+  expired.code = "ExpiredAuthenticationToken";
+  jest.mocked(runCreateCopyJob).mockImplementationOnce(async (_token, _input, status) => {
+    status({ id: "identity", state: "alreadyDone" });
+    status({ id: "access", state: "failed", error: expired });
+    throw expired;
+  });
+  await showPanel();
+  await review();
+  await click("Create and run");
+  const access = screen.getByRole("row", { name: /Grant access to the container/ });
+  expect(within(access).getByText("Failed")).toBeVisible();
+  expect(
+    within(access).getByText(
+      "Your Azure sign-in has expired. Select Retry. If it fails again, reload Data Explorer: your progress is saved, and you can resume from OneLake copy jobs.",
+    ),
+  ).toBeVisible();
+  expect(within(screen.getByRole("row", { name: /Create connection/ })).getByText("Not started")).toBeVisible();
+  expect(button("Retry")).toBeEnabled();
 }, 60000);
 
 it("saves the created ID, reports operation outcomes and discards the draft on success", async () => {
@@ -370,6 +487,7 @@ it("saves the created ID, reports operation outcomes and discards the draft on s
     ["progress", "new"],
   ]);
   expect(discardDraft).toHaveBeenCalledWith({ accountId: target.accountId, databaseId: "db", containerId: "orders" });
+  expect(logConsoleInfo).toHaveBeenCalledWith(`Copy job ${name} was created successfully.`);
   await click("View job");
   expect(onFinished).toHaveBeenCalledWith({ copyJobId: "new", viewJob: true });
 }, 60000);

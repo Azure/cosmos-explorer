@@ -18,6 +18,7 @@ import { FabricConnection, deleteConnection, deleteCopyJob, getWorkspaceIdentity
 import { getRoleAssignmentPermissions, removeContainerAccess } from "Utils/ReverseEtlCosmosAccess";
 import React, { useEffect, useRef, useState } from "react";
 import { CopyJobRow, readWorkspaceCopyJobs } from "./copyJobScan";
+import { reportError } from "./reportError";
 import { ContainerTarget } from "./types";
 
 export interface DeleteCopyJobDialogProps {
@@ -82,6 +83,7 @@ export const DeleteCopyJobDialog: React.FC<DeleteCopyJobDialogProps> = ({
         });
       } catch (err) {
         if (!signal.aborted) {
+          reportError(t("reverseEtl.delete.title"), err);
           setOptions({});
           setError(err);
         }
@@ -104,6 +106,7 @@ export const DeleteCopyJobDialog: React.FC<DeleteCopyJobDialogProps> = ({
       await deleteCopyJob(token, row.workspace.id, row.job.id, signal);
     } catch (err) {
       if (!signal.aborted) {
+        reportError(t("reverseEtl.delete.title"), err);
         setError(err);
         setDeleting(false);
       }
@@ -132,7 +135,7 @@ export const DeleteCopyJobDialog: React.FC<DeleteCopyJobDialogProps> = ({
           <DialogTitle>{t("reverseEtl.delete.title")}</DialogTitle>
           <DialogContent>
             <p>{t("reverseEtl.delete.body", { name: row.job.displayName })}</p>
-            {!options && <Spinner size="small" />}
+            {!options && <Spinner size="small" labelPosition="after" label={t("reverseEtl.delete.checking")} />}
             {options?.connection && (
               <div>
                 <Checkbox
