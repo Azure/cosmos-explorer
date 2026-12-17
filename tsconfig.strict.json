@@ -66,6 +66,7 @@
     "./src/Explorer/Tables/Entities.ts",
     "./src/Explorer/Tables/QueryBuilder/DateTimeUtilities.test.ts",
     "./src/Explorer/Tables/QueryBuilder/DateTimeUtilities.ts",
+    "./src/Explorer/Tabs/CloudShellTab/Utils/CloudShellConfigUtils.ts",
     "./src/Explorer/Tree/AccessibleVerticalList.ts",
     "./src/HostedExplorerChildFrame.ts",
     "./src/Platform/Hosted/Components/MeControl.test.tsx",

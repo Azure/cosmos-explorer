@@ -38,6 +38,26 @@
     "off": "Off",
     "preview": "Preview"
   },
+  "cloudShell": {
+    "region": "Cloud Shell region: {{region}}",
+    "startupFailed": "Failed with error: {{error}}",
+    "configInvalid": "Cloud Shell configuration is invalid.",
+    "apiVersionInvalid": "Cloud Shell configuration has an invalid apiVersion.",
+    "locationsMissing": "Cloud Shell configuration requires a non-empty supportedLocations array.",
+    "locationInvalid": "Cloud Shell configuration has an invalid entry in supportedLocations.",
+    "settingsIncompatible": "Existing Cloud Shell user settings are not compatible ({{reason}}). They were not changed. Review your Cloud Shell user settings before trying again.",
+    "profileReasons": {
+      "unreadable": "settings could not be read",
+      "os": "operating system",
+      "shell": "shell type",
+      "storage": "mounted storage",
+      "network": "isolated network",
+      "subscription": "subscription",
+      "location": "location"
+    },
+    "requiredLocationMissing": "Cloud Shell did not provide a required location. No settings were changed.",
+    "requiredLocationUnsupported": "Cloud Shell required location \"{{location}}\" is not supported. No settings were changed."
+  },
   "resourceTree": {
     "sortAscending": "Sort databases in ascending order",
     "sortDescending": "Sort databases in descending order"

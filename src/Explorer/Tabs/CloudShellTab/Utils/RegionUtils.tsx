@@ -46,3 +46,9 @@ export const getNormalizedRegion = (region: string, defaultCloudshellRegion: str
   const normalizedRegion = regionMap[region.toLowerCase()] || region;
   return validCloudShellRegions.has(normalizedRegion.toLowerCase()) ? normalizedRegion : defaultCloudshellRegion;
 };
+
+/**
+ * Normalizes a location display name or identifier to a region ID by removing whitespace
+ * and lower-casing it (e.g. "Example Region 1" -> "exampleregion1").
+ */
+export const normalizeLocation = (location: string): string => location.replace(/\s+/g, "").toLowerCase();

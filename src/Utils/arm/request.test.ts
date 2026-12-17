@@ -56,6 +56,33 @@ describe("ARM request", () => {
     expect(window.fetch).toHaveBeenCalledTimes(2);
   });
 
+  it("exposes only requested response headers on ARM errors", async () => {
+    const headers = new Headers();
+    headers.set("x-example-hint", "value");
+    headers.set("x-other", "other");
+    window.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 404,
+      headers,
+      json: async () => ({ error: { code: "NotFound", message: "missing" } }),
+    });
+
+    const request = (exposeErrorResponseHeaders?: string[]) =>
+      armRequest({
+        apiVersion: "2001-01-01",
+        host: "https://foo.com",
+        path: "foo",
+        method: "GET",
+        exposeErrorResponseHeaders,
+      });
+
+    await expect(request(["x-example-hint", "x-missing"])).rejects.toMatchObject({
+      code: "NotFound",
+      responseHeaders: { "x-example-hint": "value" },
+    });
+    await expect(request()).rejects.not.toHaveProperty("responseHeaders");
+  });
+
   it("should throw token error", async () => {
     updateUserContext({
       authType: AuthType.AAD,

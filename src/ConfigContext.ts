@@ -59,6 +59,13 @@ export interface ConfigContext {
   hostedExplorerURL: string;
   armAPIVersion?: string;
   msalRedirectURI?: string;
+  // Optional Cloud Shell configuration. Only accepted from the deployed config.json.
+  cloudShell?: CloudShellConfig;
+}
+
+export interface CloudShellConfig {
+  apiVersion?: string;
+  supportedLocations?: ReadonlyArray<string>;
 }
 
 // Default configuration
@@ -143,6 +150,9 @@ export function updateConfigContext(newContext: Partial<ConfigContext>): void {
   if (!newContext) {
     return;
   }
+
+  // Cloud Shell configuration may only come from the deployed config.json (see initializeConfiguration).
+  delete newContext.cloudShell;
 
   if (newContext.allowedAadEndpoints) {
     Object.assign(configContext, { allowedAadEndpoints: newContext.allowedAadEndpoints });
@@ -230,8 +240,11 @@ export async function initializeConfiguration(): Promise<ConfigContext> {
     });
     if (response.status === 200) {
       try {
-        const { ...externalConfig } = await response.json();
+        const { cloudShell, ...externalConfig } = await response.json();
         updateConfigContext(externalConfig);
+        if (cloudShell !== undefined) {
+          Object.assign(configContext, { cloudShell });
+        }
       } catch (error) {
         console.error("Unable to parse json in config file");
         console.error(error);

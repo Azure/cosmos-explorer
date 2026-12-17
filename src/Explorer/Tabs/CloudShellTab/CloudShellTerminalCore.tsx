@@ -1,22 +1,31 @@
+import { t } from "Localization/t";
 import { Terminal } from "xterm";
 import { Areas } from "../../../Common/Constants";
 import { getErrorMessage, getErrorStack } from "../../../Common/ErrorHandlingUtils";
+import { configContext } from "../../../ConfigContext";
 import { TerminalKind } from "../../../Contracts/ViewModels";
 import { Action, ActionModifiers } from "../../../Shared/Telemetry/TelemetryConstants";
 import * as TelemetryProcessor from "../../../Shared/Telemetry/TelemetryProcessor";
 import { userContext } from "../../../UserContext";
 import {
   connectTerminal,
+  getUserSettings,
   provisionConsole,
   putEphemeralUserSettings,
   registerCloudShellProvider,
   resizeTerminal,
   verifyCloudShellProviderRegistration,
 } from "./Data/CloudShellClient";
-import { CloudShellProviderInfo, ProvisionConsoleResponse } from "./Models/DataModels";
+import { CloudShellProviderInfo, CloudShellSettings, ProvisionConsoleResponse } from "./Models/DataModels";
 import { AbstractShellHandler, START_MARKER } from "./ShellTypes/AbstractShellHandler";
 import { getHandler } from "./ShellTypes/ShellTypeFactory";
 import { AttachAddon } from "./Utils/AttachAddOn";
+import {
+  CloudShellPlacement,
+  getCloudShellConfig,
+  getRequiredLocationFromSettingsError,
+  getReusableSettingsLocation,
+} from "./Utils/CloudShellConfigUtils";
 import { askConfirmation, wait } from "./Utils/CommonUtils";
 import { getNormalizedRegion } from "./Utils/RegionUtils";
 import { formatErrorMessage, formatInfoMessage, formatWarningMessage } from "./Utils/TerminalLogFormats";
@@ -41,11 +50,22 @@ export const startCloudShellTerminal = async (terminal: Terminal, shellType: Ter
     dataExplorerArea: Areas.CloudShell,
   });
 
-  let resolvedRegion: string;
+  let resolvedRegion: string | undefined;
   try {
+    const config = getCloudShellConfig();
+    const { armAPIVersion } = configContext;
+    if (config && armAPIVersion && armAPIVersion !== config.apiVersion) {
+      console.warn(
+        `Cloud Shell API version ${config.apiVersion} is being overridden by ARM API version ${armAPIVersion}.`,
+      );
+    }
+    const supportedLocations = config?.supportedLocations;
+
     await ensureCloudShellProviderRegistered();
 
-    resolvedRegion = determineCloudShellRegion();
+    if (!supportedLocations) {
+      resolvedRegion = determineCloudShellRegion();
+    }
 
     terminal.writeln(formatWarningMessage("⚠️  IMPORTANT: Azure Cloud Shell Region Notice ⚠️"));
     terminal.writeln(
@@ -80,7 +100,7 @@ export const startCloudShellTerminal = async (terminal: Terminal, shellType: Ter
         dataExplorerArea: Areas.CloudShell,
         shellType: TerminalKind[shellType],
         isConsent: consentGranted,
-        region: resolvedRegion,
+        ...(resolvedRegion === undefined ? {} : { region: resolvedRegion }),
       },
       startKey,
     );
@@ -94,12 +114,20 @@ export const startCloudShellTerminal = async (terminal: Terminal, shellType: Ter
 
     terminal.writeln(formatInfoMessage("Connecting to CloudShell. This may take a moment. Please wait..."));
 
+    let applyUserSettings = true;
+    if (supportedLocations) {
+      const placement = await resolveConfiguredPlacement(supportedLocations);
+      resolvedRegion = placement.location;
+      applyUserSettings = placement.isNewUser;
+      terminal.writeln(formatInfoMessage(t("cloudShell.region", { region: resolvedRegion })));
+    }
+
     const sessionDetails: {
       socketUri?: string;
       provisionConsoleResponse?: ProvisionConsoleResponse;
       targetUri?: string;
       terminalId?: string;
-    } = await provisionCloudShellSession(resolvedRegion, terminal);
+    } = await provisionCloudShellSession(resolvedRegion, terminal, applyUserSettings);
 
     if (!sessionDetails.socketUri) {
       terminal.writeln(formatErrorMessage("Failed to establish a connection. Please try again later."));
@@ -137,14 +165,14 @@ export const startCloudShellTerminal = async (terminal: Terminal, shellType: Ter
       {
         shellType: TerminalKind[shellType],
         dataExplorerArea: Areas.CloudShell,
-        region: resolvedRegion,
+        ...(resolvedRegion === undefined ? {} : { region: resolvedRegion }),
         error: getErrorMessage(err),
         errorStack: getErrorStack(err),
       },
       startKey,
     );
 
-    terminal.writeln(formatErrorMessage(`Failed with error.${getErrorMessage(err)}`));
+    terminal.writeln(formatErrorMessage(t("cloudShell.startupFailed", { error: getErrorMessage(err) })));
 
     return null;
   }
@@ -168,6 +196,25 @@ export const determineCloudShellRegion = (): string => {
   const defaultRegion =
     userContext.portalEnv === "fairfax" ? DEFAULT_FAIRFAX_CLOUDSHELL_REGION : DEFAULT_CLOUDSHELL_REGION;
   return getNormalizedRegion(userContext.databaseAccount?.location, defaultRegion);
+};
+
+/**
+ * With a location allowlist, reuses compatible saved settings or, for new users only, the
+ * service-required location. Stops (throws) before any write on conflicts or other errors.
+ */
+export const resolveConfiguredPlacement = async (
+  supportedLocations: ReadonlySet<string>,
+): Promise<CloudShellPlacement> => {
+  let settings: CloudShellSettings;
+  try {
+    settings = await getUserSettings();
+  } catch (error) {
+    return { location: getRequiredLocationFromSettingsError(error, supportedLocations), isNewUser: true };
+  }
+  return {
+    location: getReusableSettingsLocation(settings, supportedLocations, userContext.subscriptionId),
+    isNewUser: false,
+  };
 };
 
 /**
@@ -204,14 +251,16 @@ export const registerTerminalResizeHandler = (terminal: Terminal, consoleUri: st
 export const provisionCloudShellSession = async (
   resolvedRegion: string,
   terminal: Terminal,
+  applyUserSettings = true,
 ): Promise<{
   socketUri?: string;
   provisionConsoleResponse?: ProvisionConsoleResponse;
   targetUri?: string;
   terminalId?: string;
 }> => {
-  // Apply user settings
-  await putEphemeralUserSettings(userContext.subscriptionId, resolvedRegion);
+  if (applyUserSettings) {
+    await putEphemeralUserSettings(userContext.subscriptionId, resolvedRegion);
+  }
 
   // Provision console
   let provisionConsoleResponse;

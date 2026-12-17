@@ -1,3 +1,4 @@
+import { configContext } from "../../../../ConfigContext";
 import { armRequest } from "../../../../Utils/arm/request";
 import { NetworkType, OsType, SessionType, ShellType } from "../Models/DataModels";
 import {
@@ -86,6 +87,7 @@ describe("CloudShellClient", () => {
         path: "/providers/Microsoft.Portal/userSettings/cloudconsole",
         method: "GET",
         apiVersion: "2025-09-01-preview",
+        exposeErrorResponseHeaders: ["x-ms-console-required-location"],
       });
       expect(result).toEqual(mockSettings);
     });
@@ -101,7 +103,78 @@ describe("CloudShellClient", () => {
         path: "/providers/Microsoft.Portal/userSettings/cloudconsole",
         method: "GET",
         apiVersion: "2025-09-01-preview",
+        exposeErrorResponseHeaders: ["x-ms-console-required-location"],
       });
+    });
+  });
+
+  describe("with Cloud Shell configuration", () => {
+    beforeEach(() => {
+      Object.assign(configContext, { cloudShell: { apiVersion: "2000-01-01", supportedLocations: ["regiona"] } });
+      (armRequest as jest.Mock).mockResolvedValue({});
+    });
+
+    afterEach(() => {
+      delete (configContext as { cloudShell?: unknown }).cloudShell;
+      (armRequest as jest.Mock).mockReset();
+    });
+
+    it("uses the configured API version only for the Microsoft.Portal console operations", async () => {
+      await getUserSettings();
+      await putEphemeralUserSettings("sub-id", "regiona");
+      await provisionConsole("regiona");
+      await verifyCloudShellProviderRegistration("sub-id");
+      await registerCloudShellProvider("sub-id");
+
+      const versions = (armRequest as jest.Mock).mock.calls.map(([options]) => options.apiVersion);
+      expect(versions).toEqual(["2000-01-01", "2000-01-01", "2000-01-01", "2022-12-01", "2022-12-01"]);
+    });
+
+    it("does not reject console operations when the global API version differs", async () => {
+      Object.assign(configContext, { armAPIVersion: "1999-01-01" });
+      try {
+        await getUserSettings();
+        await putEphemeralUserSettings("sub-id", "regiona");
+        await provisionConsole("regiona");
+        expect(armRequest).toHaveBeenCalledTimes(3);
+      } finally {
+        delete (configContext as { armAPIVersion?: string }).armAPIVersion;
+      }
+    });
+
+    it.each([undefined, "1999-01-01"])("builds the tenant ARM URLs with global override %s", async (override) => {
+      const { armRequest: realArmRequest } = jest.requireActual<typeof import("../../../../Utils/arm/request")>(
+        "../../../../Utils/arm/request",
+      );
+      jest.mocked(armRequest).mockImplementation(realArmRequest);
+      const originalFetch = global.fetch;
+      const fetchMock = jest.fn<ReturnType<typeof fetch>, Parameters<typeof fetch>>().mockResolvedValue({
+        ok: true,
+        headers: new Headers(),
+        json: async () => ({}),
+      } as Response);
+      Object.assign(configContext, { armAPIVersion: override });
+      global.fetch = fetchMock;
+
+      try {
+        await getUserSettings();
+        await putEphemeralUserSettings("sub-id", "regiona");
+        await provisionConsole("regiona");
+        await provisionConsole("regiona");
+
+        const query = `?api-version=${override ?? "2000-01-01"}`;
+        const settingsUrl = `${MOCK_ARM_ENDPOINT}/providers/Microsoft.Portal/userSettings/cloudconsole${query}`;
+        const consoleUrl = `${MOCK_ARM_ENDPOINT}/providers/Microsoft.Portal/consoles/default${query}`;
+        expect(fetchMock.mock.calls.map(([url, init]) => [init.method, url])).toEqual([
+          ["GET", settingsUrl],
+          ["PUT", settingsUrl],
+          ["PUT", consoleUrl],
+          ["PUT", consoleUrl],
+        ]);
+      } finally {
+        global.fetch = originalFetch;
+        delete (configContext as { armAPIVersion?: string }).armAPIVersion;
+      }
     });
   });
 
