@@ -123,13 +123,13 @@ test("does not show Reverse ETL without the feature flag", async ({ page }) => {
   await expect(explorer.getByRole("menuitem", { name: "Copy data from Fabric OneLake", exact: true })).toHaveCount(0);
 });
 
-test("selects a workspace from the dropdown inside the side panel, using the MSIT environment", async ({ page }) => {
+test("selects a workspace from the dropdown inside the side panel", async ({ page }) => {
   const { explorer, containerNode } = await openExplorer(page, true);
   // The dev server builds in development mode, which offers the test-token field; the token is a dummy.
   const base64Url = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
   const claims = { aud: "https://api.fabric.microsoft.com", exp: Math.floor(Date.now() / 1000) + 3600 };
   const fakeToken = `${base64Url({ alg: "none" })}.${base64Url(claims)}.signature`;
-  await page.route("https://msitapi.fabric.microsoft.com/v1/workspaces", (route) =>
+  await page.route("https://api.fabric.microsoft.com/v1/workspaces", (route) =>
     route.fulfill({
       headers: { "Access-Control-Allow-Origin": "*" },
       json: {
@@ -145,7 +145,6 @@ test("selects a workspace from the dropdown inside the side panel, using the MSI
   await containerNode.getByRole("button", { name: "More options", exact: true }).click();
   await explorer.getByRole("menuitem", { name: "Reverse ETL API checks", exact: true }).click();
   const pane = explorer.getByRole("dialog", { name: "Reverse ETL API checks", exact: true });
-  await expect(pane.getByRole("radio", { name: /MSIT/ })).toBeChecked();
   await pane.getByLabel("Fabric API token").fill(fakeToken);
   await pane.getByRole("button", { name: "Use token" }).first().click();
 

@@ -1,4 +1,4 @@
-import { FabricAuthenticationRequiredError, setFabricEnvironment } from "Utils/FabricWorkspaces";
+import { FabricAuthenticationRequiredError } from "Utils/FabricWorkspaces";
 import {
   buildCopyJobContent,
   cancelJobInstance,
@@ -115,22 +115,14 @@ describe("requests", () => {
     await expect(listConnections("token", signal)).rejects.toBeInstanceOf(FabricAuthenticationRequiredError);
   });
 
-  it("call the MSIT Fabric and OneLake hosts when MSIT is selected", async () => {
-    const originalNodeEnv = process.env.NODE_ENV;
-    process.env.NODE_ENV = "development";
-    try {
-      setFabricEnvironment("msit");
-      fetchMock.mockImplementation(async () => response({ value: [], schemas: [] }));
-      await listItems("token", workspaceId, signal);
-      await listOneLakeTables("storage-token", workspaceId, itemId, signal);
-      expect(calls().map((call) => call.url)).toEqual([
-        `https://msitapi.fabric.microsoft.com/v1/workspaces/${workspaceId}/items`,
-        `https://msit-onelake.table.fabric.microsoft.com/delta/${workspaceId}/${itemId}/api/2.1/unity-catalog/schemas?catalog_name=${itemId}`,
-      ]);
-    } finally {
-      setFabricEnvironment("msit");
-      process.env.NODE_ENV = originalNodeEnv;
-    }
+  it("calls the production Fabric and OneLake hosts", async () => {
+    fetchMock.mockImplementation(async () => response({ value: [], schemas: [] }));
+    await listItems("token", workspaceId, signal);
+    await listOneLakeTables("storage-token", workspaceId, itemId, signal);
+    expect(calls().map((call) => call.url)).toEqual([
+      `https://api.fabric.microsoft.com/v1/workspaces/${workspaceId}/items`,
+      `https://onelake.table.fabric.microsoft.com/delta/${workspaceId}/${itemId}/api/2.1/unity-catalog/schemas?catalog_name=${itemId}`,
+    ]);
   });
 });
 
@@ -578,7 +570,7 @@ describe("copy jobs", () => {
   });
 
   it("builds a warehouse source the way the Fabric UI saves it", () => {
-    const endpoint = "abc-def.msit-datawarehouse.fabric.microsoft.com";
+    const endpoint = "abc-def.datawarehouse.fabric.microsoft.com";
     const content = buildCopyJobContent({
       workspaceId,
       source: { type: "Warehouse", id: itemId, endpoint },
@@ -602,7 +594,7 @@ describe("copy jobs", () => {
   });
 
   it("reads a warehouse's SQL endpoint host and rejects anything else", async () => {
-    const host = "abc-def.msit-datawarehouse.fabric.microsoft.com";
+    const host = "abc-def.datawarehouse.fabric.microsoft.com";
     fetchMock
       .mockResolvedValueOnce(response({ properties: { connectionString: host } }))
       .mockResolvedValueOnce(response({ properties: { connectionInfo: host } }))
@@ -664,7 +656,7 @@ describe("copy jobs", () => {
               startTimeUtc: "2026-11-27T10:00:00",
               failureReason: { message: "No source" },
             },
-            { id: "queued", status: "NotStarted" },
+            { id: "queued", status: "Queued" },
             { id: "newer", status: "Completed", startTimeUtc: "2026-11-27T11:00:00" },
           ],
         }),
@@ -674,13 +666,14 @@ describe("copy jobs", () => {
 
     await expect(runCopyJob("token", workspaceId, itemId, signal)).resolves.toBe(202);
     await expect(listJobInstances("token", workspaceId, itemId, signal)).resolves.toEqual([
-      { id: "queued", status: "NotStarted", startTimeUtc: undefined, failureReason: undefined },
+      { id: "queued", status: "Queued", startTimeUtc: undefined, failureReason: undefined },
       { id: "newer", status: "Completed", startTimeUtc: "2026-11-27T11:00:00", failureReason: undefined },
       { id: "older", status: "Failed", startTimeUtc: "2026-11-27T10:00:00", failureReason: "No source" },
     ]);
     await expect(cancelJobInstance("token", workspaceId, itemId, otherId, signal)).resolves.toBe(202);
     await deleteCopyJob("token", workspaceId, itemId, signal);
 
+    expect(calls()[1].init).toEqual(expect.objectContaining({ cache: "no-store" }));
     expect(calls().map((call) => `${call.init.method} ${call.url}`)).toEqual([
       `POST ${jobsBase}/items/${itemId}/jobs/Execute/instances`,
       `GET ${jobsBase}/items/${itemId}/jobs/instances`,

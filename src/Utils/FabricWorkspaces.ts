@@ -5,21 +5,11 @@ import { t } from "Localization/t";
 import { userContext } from "UserContext";
 import { getMsalInstance } from "Utils/MsalUtils";
 
-export type FabricEnvironment = "prod" | "msit";
-
-// MSIT is Microsoft's internal Fabric ring; it accepts the same token audiences as production.
-const fabricEndpoints: Record<FabricEnvironment, { api: string; oneLake: string }> = {
-  prod: {
-    api: "https://api.fabric.microsoft.com/v1",
-    oneLake: "https://onelake.table.fabric.microsoft.com/delta",
-  },
-  msit: {
-    api: "https://msitapi.fabric.microsoft.com/v1",
-    oneLake: "https://msit-onelake.table.fabric.microsoft.com/delta",
-  },
+const fabricEndpoints = {
+  api: "https://api.fabric.microsoft.com/v1",
+  oneLake: "https://onelake.table.fabric.microsoft.com/delta",
 };
 
-// Links into the Fabric UI always use the public host, whichever API ring is selected.
 const fabricPortal = "https://app.fabric.microsoft.com";
 const itemPaths: Partial<Record<string, string>> = { lakehouse: "lakehouses", warehouse: "datawarehouses" };
 
@@ -44,9 +34,6 @@ export const fabricLinks = {
     getFabricPortalUrl("groups", workspaceId, "copyjobs", copyJobId),
   connections: (): string => getFabricPortalUrl("groups", "me", "gateways"),
 };
-
-// Development builds start on MSIT, where the test workspaces live; production builds always use production.
-let selectedEnvironment: FabricEnvironment = "msit";
 
 export type TokenResource = "fabric" | "storage";
 
@@ -117,17 +104,7 @@ export const clearTestToken = (resource: TokenResource): void => {
 export const getTestTokenExpiry = (resource: TokenResource): Date | undefined =>
   isTestTokenAllowed() ? testTokens.get(resource)?.expiresAt : undefined;
 
-// Only development builds can leave production, like test tokens.
-export const getFabricEnvironment = (): FabricEnvironment => (isTestTokenAllowed() ? selectedEnvironment : "prod");
-
-export const setFabricEnvironment = (environment: FabricEnvironment): void => {
-  if (!isTestTokenAllowed()) {
-    throw new Error(t("reverseEtl.testTokenNotAllowed"));
-  }
-  selectedEnvironment = environment;
-};
-
-export const getFabricEndpoints = (): { api: string; oneLake: string } => fabricEndpoints[getFabricEnvironment()];
+export const getFabricEndpoints = (): { api: string; oneLake: string } => fabricEndpoints;
 
 export type WorkspaceRole = "Admin" | "Member" | "Contributor" | "Viewer";
 

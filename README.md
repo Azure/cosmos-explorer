@@ -91,11 +91,7 @@ and
 Each token must have the matching audience and not be expired; it is kept in
 memory only and is used instead of sign-in until it expires (about an hour),
 you clear it, or the page reloads. The fields are compiled out of production
-builds. The same section has a **Fabric environment** switch, which defaults to
-**MSIT** in development builds: every call goes to `msitapi.fabric.microsoft.com`
-and `msit-onelake.table.fabric.microsoft.com`. Choose **Production** to use the
-production hosts instead. The same tokens work for both. Production builds always
-use production.
+builds. All builds call the production Fabric and OneLake hosts.
 
 Emulator, embedded Fabric, sovereign clouds, and connection-string-only sessions
 are not supported. Closing the pane cancels outstanding requests.

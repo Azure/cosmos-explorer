@@ -1,15 +1,12 @@
-import { Button, Field, Input, MessageBar, MessageBarBody, Radio, RadioGroup, Text } from "@fluentui/react-components";
+import { Button, Field, Input, MessageBar, MessageBarBody, Text } from "@fluentui/react-components";
 import { stringifyError } from "Common/stringifyError";
 import { ReverseEtlApiChecks } from "Explorer/Panes/ReverseEtlApiChecks";
 import { CosmosFluentProvider } from "Explorer/Theme/ThemeUtil";
 import { t } from "Localization/t";
 import {
   clearTestToken,
-  FabricEnvironment,
-  getFabricEnvironment,
   getTestTokenExpiry,
   isTestTokenAllowed,
-  setFabricEnvironment,
   setTestToken,
   TokenResource,
 } from "Utils/FabricWorkspaces";
@@ -92,7 +89,6 @@ export interface ReverseEtlPanelProps {
 export const ReverseEtlPanel: React.FC<ReverseEtlPanelProps> = ({ databaseId, containerId }) => {
   const isOpen = useSidePanel((state) => state.isOpen);
   const closeSidePanel = useSidePanel((state) => state.closeSidePanel);
-  const [environment, setEnvironment] = useState<FabricEnvironment>(getFabricEnvironment);
 
   return (
     <CosmosFluentProvider className="panelFormWrapper">
@@ -107,31 +103,12 @@ export const ReverseEtlPanel: React.FC<ReverseEtlPanelProps> = ({ databaseId, co
             <Text size={200} block>
               {t("reverseEtl.testTokenHint")}
             </Text>
-            <Field label={t("reverseEtl.environmentLabel")} size="small">
-              <RadioGroup
-                value={environment}
-                onChange={(_, data) => {
-                  const next = data.value as FabricEnvironment;
-                  setFabricEnvironment(next);
-                  setEnvironment(next);
-                }}
-              >
-                <Radio value="prod" label={t("reverseEtl.environmentProd")} />
-                <Radio value="msit" label={t("reverseEtl.environmentMsit")} />
-              </RadioGroup>
-            </Field>
             {tokenResources().map((item) => (
               <TestTokenField key={item.resource} {...item} />
             ))}
           </section>
         )}
-        {/* Remount on environment change: IDs from one Fabric ring don't exist in the other. */}
-        <ReverseEtlApiChecks
-          key={`${databaseId}/${containerId}/${environment}`}
-          isOpen={isOpen}
-          databaseId={databaseId}
-          containerId={containerId}
-        />
+        <ReverseEtlApiChecks isOpen={isOpen} databaseId={databaseId} containerId={containerId} />
       </div>
       <div className="panelFooter">
         <Button onClick={closeSidePanel}>{t("common.close")}</Button>

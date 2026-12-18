@@ -55,8 +55,8 @@ Sources:
 - Existing draft ask: [#2494042 Pre-authorize Cosmos DB Data Explorer for Fabric API](https://dev.azure.com/powerbi/Trident/_workitems/edit/2494042) (PPE, state **New**)
 - OAuth connection dependency: [Feature 2269510 Create and enumerate Cosmos DB v2 connections for Mirroring](https://dev.azure.com/powerbi/Power%20Query/_workitems/edit/2269510) (state New, target 2026-12-26, owner Abhishek Narain)
 - Fabric REST API reference ("Required Delegated Scopes" section of each API page)
-- Live checks from the Data Explorer Reverse ETL API checks pane against MSIT (`msitapi.fabric.microsoft.com`,
-  `msit-onelake.table.fabric.microsoft.com`), 2026-11-27 to 2026-12-04, using Azure CLI test tokens
+- Live checks from the Data Explorer Reverse ETL API checks pane, 2026-11-27 to 2026-12-04, using Azure CLI test
+  tokens
 
 ## 1. Why we need this
 
@@ -270,7 +270,7 @@ These use other token audiences. Preauthorization on `00000009` doesn't cover th
 | Cosmos DB v2 OAuth connection credential (later release; v1 uses workspace identity) | Defined by OAuth Feature 2269510 (expected end of September, not shipped)                      | The spec gates `ReverseEtlOAuthConnectionCreation` on it. The browser may need a Cosmos-audience token or an auth code to create the connection.                                                                                                                                                                                                                                                                                                                 | Not blocking v1. Before adding OAuth2, get the final contract: payload, delegated scopes, token audience, refresh behavior. Any new audience needs its own preauthorization.                                                                                             |
 | Azure control plane / Cosmos data plane validation                                   | ARM and Cosmos tokens Data Explorer already acquires                                           | Destination checks (container, partition key, network mode)                                                                                                                                                                                                                                                                                                                                                                                                      | None                                                                                                                                                                                                                                                                     |
 
-### 4.4 Findings from the API checks (MSIT, 2026-11-30 to 2026-12-04)
+### 4.4 Findings from the API checks (2026-11-30 to 2026-12-04)
 
 Copy job and connections:
 
@@ -307,14 +307,15 @@ OneLake (Storage token):
 - The OneLake table API lists schemas and tables for lakehouses (with and without schemas) and warehouses, and returns columns with `type_name` (often with `type_text` null), `nullable` and `position`. Fabric's List Tables omits the schema; such tables are under `dbo` in OneLake.
 - Lakehouse **Files** (not in v1; recorded for a later release) (CSV, Parquet, JSON and other files under `Files/`) are only reachable through the OneLake file API (`onelake.dfs.fabric.microsoft.com`, ADLS Gen2-compatible), with the same Storage token: List Paths (`GET /{workspace}?resource=filesystem&recursive=true&directory={item}/Files`, paged with the `x-ms-continuation` response header) and ranged reads. CORS allows any origin and exposes all headers. Ranged reads must use explicit ranges: suffix ranges (`bytes=-N`) return the whole file.
 - File column types can be read in the browser from a small part of each file: the header and sample rows of CSV and TSV (first 64 KB; types inferred), the first lines of JSON Lines, JSON files up to 1 MB, and the Parquet footer schema (last 64 KB, a second read only when the footer is larger). A prototype was verified against the lakehouse's sample Parquet files (2026-12-04), then removed from the pane: per-file reading isn't the approach we want. File schemas should come from a service API, and none is public yet (4.3).
-- How the Fabric copy job wizard gets file schemas (HAR of the wizard in MSIT, 2026-12-04): it calls the Data Integration (DI) workload directly on the capacity's host, not the public Fabric API:
+- How the Fabric copy job wizard gets file schemas (HAR of the wizard, 2026-12-04): it calls the Data Integration (DI) workload directly on the capacity's host, not the public Fabric API:
   - `POST https://{capacity host}.pbidedicated.windows.net/webapi/capacities/{capacityId}/workloads/DI/DiService/direct/workspaces/{workspaceId}/enumerateItems?api-version=2022-01-01-preview` lists folders and files (`name`, `path`, `isLeaf`, `type`).
   - `POST …/executeQuery?commandBehavior=Preview&previewCount=10&api-version=2022-01-01-preview` returns `structure` (column `name`, `type`, `logicalType`, `PhysicalType`), 10 preview rows, and the detected format. CSV columns came back as `String` (no type inference); headerless files get names like `Prop_0`.
   - The body is ADF-style: a `linkedService` (`type: Lakehouse`, `workspaceId`, `artifactId`, `rootFolder: Files`), dataset settings (`DelimitedText`, `LakehouseLocation` with `folderPath` and `fileName`, delimiter and header options), `storeSettings` and `formatSettings`. The user's token travels in the body (`userToken`, audience `5d13f7d7-0567-429c-9880-320e9555e5fc`, client `871c010f-5e61-4fb1-83ac-98610a7e9110`, the Power BI web app).
-  - CORS allows only the Fabric web origin (`https://msitpbidpe.powerbi.com`), the host is per capacity, and the API version is a 2022 preview. Data Explorer can't and shouldn't call it. This is the capability to ask DI to expose publicly.
+  - CORS allows only the Fabric web origin, the host is per capacity, and the API version is a 2022 preview. Data Explorer can't and shouldn't call it. This is the capability to ask DI to expose publicly.
 - Copy job definitions with a lakehouse **file** source haven't been captured yet. Capture one from the Fabric UI before building file copies.
 - **Fabric SQL database** sources (checked 2026-12-04 on `languye-sql 2024-12-05`): the OneLake table API, with the same Storage token, lists its schemas (`SalesLT`, `dbo`), tables and columns from the copy Fabric keeps in OneLake. Types are Delta types (`integer`, `string`, `timestamp`), not SQL types. Internal columns such as `MSSQL_System_Uniquifier_*` appear and should be hidden. Tables Fabric doesn't replicate to OneLake (for example, unsupported column types) won't be listed, and the copy may lag the database. Get SQL Database (`SQLDatabase.Read.All`) returns `serverFqdn` and `databaseName`. The copy job source definition for a SQL database hasn't been captured yet.
-- Endpoints: production `api.fabric.microsoft.com`, `onelake.table.fabric.microsoft.com`, `onelake.dfs.fabric.microsoft.com`; MSIT `msitapi.fabric.microsoft.com`, `msit-onelake.table.fabric.microsoft.com`, `msit-onelake.dfs.fabric.microsoft.com`. MSIT accepts the same token audiences.
+- Endpoints: `api.fabric.microsoft.com`, `onelake.table.fabric.microsoft.com`, and
+  `onelake.dfs.fabric.microsoft.com`.
 
 Warehouse and SQL database definitions (Fabric token only, checked 2026-12-04 on `languye-warehouse` and `languye-sql 2024-12-05`):
 
@@ -365,7 +366,7 @@ File with the Azure Storage first-party app owners (intake process: fill in). On
 | Permissions today   | None (AADSTS65002, 2026-11-27)                                                                                                                                                                   |
 | Scenario            | In v1, select a table from a lakehouse (with or without schemas) or warehouse to copy into Cosmos DB. No column mapping, Fabric SQL databases, or lakehouse Files.                               |
 | Calls               | OneLake table API: list schemas, then list tables in each schema, following pagination. All `GET`, user-initiated, for the selected workspace and item.                                          |
-| Hosts               | `onelake.table.fabric.microsoft.com` (production), `msit-onelake.table.fabric.microsoft.com` (MSIT testing).                                                                                     |
+| Hosts               | `onelake.table.fabric.microsoft.com`.                                                                                                                                                            |
 | Requests per second | Depends on schema count and pagination; keep requests sequential and respect throttling.                                                                                                         |
 | Mitigations         | Token requested only at table selection, memory-only cache, hosts and methods restricted, no persistence or logging. No file-content reads in v1.                                                |
 | Fallback if denied  | Do not fall back to typed table names or silently exclude schema-enabled lakehouses. Reassess a supported Fabric-token alternative or obtain a schema-aware listing API from the Lakehouse team. |

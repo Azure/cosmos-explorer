@@ -19,7 +19,8 @@ Azure Cosmos DB container. APIs, permissions and the credential decision are in
   user picks anything.
 - **Recovery:** creation is a reconcile, not a replay. Every operation checks the current state before acting, so
   resuming repeats nothing that already succeeded. See section 5.
-- **No polling:** status is read when the tab opens and on Refresh.
+- **Run status polling:** status is read when the tab opens and on Refresh. After a run reaches In Progress, its
+  row is refreshed every 30 seconds until the run finishes.
 - **Scheduling:** in the spec, but in a later phase. v1 adds extension points only. See section 6.
 - **API checks pane:** the internal prototype pane stays, for testing Fabric APIs. See section 7.
 
@@ -86,10 +87,14 @@ Banner above the table, when this browser has an unfinished draft for this conta
 
 Empty state (no jobs): the pane opens automatically, as in the Loop design; on the draft if there is one.
 
-### 3.3 Refresh, no polling
+### 3.3 Refresh and run status polling
 
-Status is read when the tab opens and when the user selects **Refresh**. After Run now or Cancel run, only that
-job's row is re-read once, to show that the request was accepted. Nothing polls.
+Status is read when the tab opens and when the user selects **Refresh**. After **Run now**, the row immediately
+shows Queued instead of a separate loading indicator. Queued and Not Started runs are refreshed every second.
+In Progress runs are refreshed every 30 seconds until the run finishes, including jobs already In Progress when
+the tab opens. Completed, Failed and Cancelled runs aren't polled. After **Cancel run**, only that job's row is
+re-read once. If Fabric doesn't expose a new instance within a minute, the error offers **Try again**, which
+refreshes the run status without submitting another run.
 
 ### 3.4 Delete
 
@@ -336,7 +341,7 @@ aren't localized, and its tests are only quick smoke tests.
 | 10  | Run after creation on by default (4.2).                                                                                                |
 | 11  | Delete removes the job; offers to delete the connection and remove the identity's container access when no other job needs them (3.4). |
 | 12  | No in-app editing in v1 (3.2).                                                                                                         |
-| 13  | No polling; Refresh button (3.3).                                                                                                      |
+| 13  | Refresh button; poll In Progress runs every 30 seconds (3.3).                                                                          |
 | 14  | Keep the API checks pane (section 7).                                                                                                  |
 | 15  | No connection manager in the tab: link to Fabric's Manage connections and gateways, and clean up on delete (3.5).                      |
 | 16  | Jobs whose connection the user can't see are listed in a separate "Destination account can't be confirmed" group (3.1).                |
@@ -383,7 +388,7 @@ Run decisions:
   destination account can't be confirmed."; "{{count}} copy jobs couldn't be checked." and "{{count}} workspaces
   couldn't be checked." with Retry; `reverseEtl.title` becomes "Reverse ETL API checks".
 - **D8 (operator, 2026-12-16):** Fabric links: copy job `https://app.fabric.microsoft.com/groups/{workspaceId}/copyjobs/{itemId}`,
-  Manage connections `https://app.fabric.microsoft.com/groups/me/gateways`; MSIT host `https://msit.powerbi.com`.
+  Manage connections `https://app.fabric.microsoft.com/groups/me/gateways`.
 - **D9 (operator, 2026-12-16, "yes"):** WI-7 to WI-9 strings approved as proposed in chat: pane title "New copy job";
   steps "Source", "Job", "Review", "Create"; the four disabled reasons from section 4.1 plus "This workspace couldn't
   be checked: {{message}}"; duplicate "A copy job already copies this table into this container: {{name}}.";
@@ -635,7 +640,7 @@ Goal: the entry point and the list of copy jobs (section 3). Scope:
   Last run; the "Destination account can't be confirmed" group; the unreadable and failed-workspace notes with
   Retry.
 - Toolbar: New copy job (wired in WI-7), Refresh, Manage connections (D8), Set test tokens in dev builds (D1).
-- Row actions: Run now and Cancel run (each re-reads only that row; no polling), Open in Fabric. Delete is WI-9.
+- Row actions: Run now and Cancel run (each re-reads only that row), Open in Fabric. Delete is WI-9.
 - Strings (D7); E2E spec labels updated for the rename.
 
 > **Done (2026-12-16), commit `984e33b3`:** container menu entry "Copy data from Fabric OneLake" (inside the
@@ -647,7 +652,7 @@ Goal: the entry point and the list of copy jobs (section 3). Scope:
 > "{{status}} · {{start}}" for a run without an end time, derived from the approved last-run string (leader, 90%).
 > `ReverseEtlCopyJobsTab.tsx` isn't in `tsconfig.strict.json` (imports `TabsBase`). Advisor review
 > (claude-opus-5.5): approved, 85%; noted risks: every row reads its full run history at once, Fabric may lag
-> after Run now/Cancel (no polling by design), no tests for Run/Cancel errors. Tests: 5 in `CopyJobsTab.test.tsx`.
+> after Run now/Cancel, no tests for Run/Cancel errors. Tests: 5 in `CopyJobsTab.test.tsx`.
 
 ### WI-7 Create pane (astra)
 
@@ -753,7 +758,7 @@ The E2E spec `test/sql/reverseEtl.spec.ts` was updated for the new labels but no
 
 ### Remaining risks (from the reviews)
 
-- No polling: after Run now or Cancel run, Fabric may not list the new run or status straight away.
+- Fabric may not list the new run or status straight away after Cancel run.
 - Each tab row reads its copy job's full run history, all rows at once.
 - The job-name check is case-sensitive; a case-only clash surfaces at Create as the name-conflict error.
 - Retry skips the D10 duplicate rescan; Review's identity lines come from the eligibility loaded when the pane

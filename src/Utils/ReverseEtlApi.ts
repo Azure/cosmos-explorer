@@ -69,10 +69,11 @@ const request = async (
   token: string,
   path: string,
   signal: AbortSignal,
-  init: { method?: string; body?: unknown } = {},
+  init: { method?: string; body?: unknown; cache?: RequestCache } = {},
 ): Promise<ApiResponse> => {
   const response = await fetch(`${base}${path}`, {
     method: init.method ?? "GET",
+    cache: init.cache,
     headers: {
       Authorization: `Bearer ${token}`,
       ...(init.body === undefined ? {} : { "Content-Type": "application/json" }),
@@ -115,11 +116,21 @@ const listAll = async (
   token: string,
   path: string,
   signal: AbortSignal,
-  key = "value",
-  base = getFabricEndpoints().api,
-  tokenParam = "continuationToken",
-  nextField = "continuationToken",
+  options: {
+    key?: string;
+    base?: string;
+    tokenParam?: string;
+    nextField?: string;
+    cache?: RequestCache;
+  } = {},
 ): Promise<Record<string, unknown>[]> => {
+  const {
+    key = "value",
+    base = getFabricEndpoints().api,
+    tokenParam = "continuationToken",
+    nextField = "continuationToken",
+    cache,
+  } = options;
   const results: Record<string, unknown>[] = [];
   let next: string | undefined;
   for (let page = 0; page < maxPages; page++) {
@@ -129,6 +140,7 @@ const listAll = async (
       token,
       next ? `${path}${separator}${tokenParam}=${encodeURIComponent(next)}` : path,
       signal,
+      { cache },
     );
     if (!isRecord(body) || (body[key] !== undefined && body[key] !== null && !Array.isArray(body[key]))) {
       throw new Error(t("reverseEtl.invalidResponse"));
@@ -246,7 +258,11 @@ export const listLakehouseTables = async (
   lakehouseId: string,
   signal: AbortSignal,
 ): Promise<string[]> =>
-  (await listAll(token, `/workspaces/${guid(workspaceId)}/lakehouses/${guid(lakehouseId)}/tables`, signal, "data"))
+  (
+    await listAll(token, `/workspaces/${guid(workspaceId)}/lakehouses/${guid(lakehouseId)}/tables`, signal, {
+      key: "data",
+    })
+  )
     .map((table) => stringField(table, "name"))
     .filter((name): name is string => !!name);
 
@@ -254,7 +270,12 @@ const oneLakePath = (workspaceId: string, itemId: string) =>
   `/${guid(workspaceId)}/${guid(itemId)}/api/2.1/unity-catalog`;
 
 const oneLakeList = (storageToken: string, path: string, key: string, signal: AbortSignal) =>
-  listAll(storageToken, path, signal, key, getFabricEndpoints().oneLake, "page_token", "next_page_token");
+  listAll(storageToken, path, signal, {
+    key,
+    base: getFabricEndpoints().oneLake,
+    tokenParam: "page_token",
+    nextField: "next_page_token",
+  });
 
 export const listOneLakeTables = async (
   storageToken: string,
@@ -746,7 +767,11 @@ export const listJobInstances = async (
   copyJobId: string,
   signal: AbortSignal,
 ): Promise<JobInstance[]> =>
-  (await listAll(token, `${itemPath(workspaceId, copyJobId)}/jobs/instances`, signal))
+  (
+    await listAll(token, `${itemPath(workspaceId, copyJobId)}/jobs/instances`, signal, {
+      cache: "no-store",
+    })
+  )
     .map((instance) => ({
       id: stringField(instance, "id") ?? "",
       status: stringField(instance, "status") ?? "",

@@ -269,7 +269,11 @@ it("does not automatically open after an unsuccessful first scan", async () => {
 
 it("links to Fabric and displays each matching job with its latest run", async () => {
   scriptScan({ kind: "match", row }, { kind: "match", row: secondRow });
-  jest.mocked(listJobInstances).mockResolvedValueOnce([completed]).mockResolvedValueOnce([]);
+  jest
+    .mocked(listJobInstances)
+    .mockResolvedValue([{ id: "waiting", status: "NotStarted", startTimeUtc: start }])
+    .mockResolvedValueOnce([completed])
+    .mockResolvedValueOnce([{ id: "waiting", status: "NotStarted", startTimeUtc: start }]);
   renderTab();
   const daily = within(await screen.findByRole("row", { name: /Daily orders/ }));
   const fabricUrl = (path: string) => `https://app.fabric.microsoft.com${path}?experience=fabric-developer`;
@@ -290,8 +294,8 @@ it("links to Fabric and displays each matching job with its latest run", async (
   expect(daily.getByRole("link", { name: "Sales account" })).toHaveAttribute("href", fabricUrl("/groups/me/gateways"));
   expect(await daily.findByText("Completed")).toBeVisible();
   expect(daily.getByText(`${new Date(start).toLocaleString()} – ${new Date(end).toLocaleString()}`)).toBeVisible();
-  expect(within(screen.getByRole("row", { name: /Weekly orders/ })).getByText("Never run")).toBeVisible();
-  const manage = screen.getByRole("link", { name: "Manage connections" });
+  expect(within(screen.getByRole("row", { name: /Weekly orders/ })).getByText("Not Started")).toBeVisible();
+  const manage = screen.getByRole("link", { name: "Manage connections in Fabric" });
   expect(manage).toHaveAttribute("href", fabricUrl("/groups/me/gateways"));
   expect(manage.querySelector("svg")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "New copy job" })).toBeEnabled();
@@ -338,28 +342,120 @@ it("groups unconfirmed jobs separately and offers a retry for each incomplete sc
 
 it("re-reads only the selected job after running or canceling it", async () => {
   scriptScan({ kind: "match", row }, { kind: "match", row: secondRow });
+  jest.mocked(listJobInstances).mockResolvedValue([completed]);
   renderTab();
-  expect(await screen.findAllByText("Never run")).toHaveLength(2);
+  expect(await screen.findAllByText("Completed")).toHaveLength(2);
   const daily = within(screen.getByRole("row", { name: /Daily orders/ }));
   jest
     .mocked(listJobInstances)
     .mockClear()
+    .mockResolvedValue([])
+    .mockResolvedValueOnce([completed])
+    .mockResolvedValueOnce([{ id: "new", status: "NotStarted", startTimeUtc: start }])
     .mockResolvedValueOnce([{ id: "new", status: "InProgress", startTimeUtc: start }]);
   fireEvent.click(daily.getByRole("button", { name: "Actions" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Run now" }));
-  expect(await daily.findByText("InProgress")).toBeVisible();
+  expect(await daily.findByText("Queued")).toBeVisible();
+  expect(daily.queryByRole("progressbar")).not.toBeInTheDocument();
+  expect(daily.queryByText("Completed")).not.toBeInTheDocument();
+  await waitFor(() => expect(listJobInstances).toHaveBeenCalledTimes(3), { timeout: 10000 });
+  expect(await daily.findByText("In Progress")).toBeVisible();
   expect(daily.getByText(new Date(start).toLocaleString())).toBeVisible();
   expect(runCopyJob).toHaveBeenCalledWith("token", "workspace", "daily", expect.anything());
-  expect(listJobInstances).toHaveBeenCalledTimes(1);
+  expect(listJobInstances).toHaveBeenCalledTimes(3);
   expect(listJobInstances).toHaveBeenCalledWith("token", "workspace", "daily", expect.anything());
 
   fireEvent.click(daily.getByRole("button", { name: "Actions" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Cancel run" }));
   expect(await daily.findByText("Never run")).toBeVisible();
   expect(cancelJobInstance).toHaveBeenCalledWith("token", "workspace", "daily", "new", expect.anything());
-  expect(listJobInstances).toHaveBeenCalledTimes(2);
+  expect(listJobInstances).toHaveBeenCalledTimes(4);
   expect(listJobInstances).toHaveBeenLastCalledWith("token", "workspace", "daily", expect.anything());
   expect(scanCopyJobs).toHaveBeenCalledTimes(1);
+}, 15000);
+
+it("offers to retry checking a run that did not leave its previous state", async () => {
+  jest.useFakeTimers();
+  try {
+    scriptScan({ kind: "match", row });
+    jest.mocked(listJobInstances).mockResolvedValue([completed]);
+    renderTab();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByText("Completed")).toBeVisible();
+
+    jest.mocked(listJobInstances).mockClear().mockResolvedValue([completed]);
+    fireEvent.click(screen.getByRole("button", { name: "Actions" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Run now" }));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByText("Queued")).toBeVisible();
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(60000);
+    });
+    expect(
+      screen.getByText("The run didn't leave its previous state. Refresh the copy jobs and try again."),
+    ).toBeVisible();
+    expect(screen.getByText("Completed")).toBeVisible();
+
+    jest.mocked(listJobInstances).mockResolvedValueOnce([{ id: "new", status: "NotStarted", startTimeUtc: start }]);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(
+      screen.queryByText("The run didn't leave its previous state. Refresh the copy jobs and try again."),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("Not Started")).toBeVisible();
+    expect(runCopyJob).toHaveBeenCalledTimes(1);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it("polls an in-progress copy job every 30 seconds until it finishes", async () => {
+  jest.useFakeTimers();
+  try {
+    scriptScan({ kind: "match", row });
+    jest
+      .mocked(listJobInstances)
+      .mockResolvedValueOnce([{ id: "running", status: "InProgress", startTimeUtc: start }])
+      .mockResolvedValueOnce([completed]);
+    renderTab();
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByText("In Progress")).toBeVisible();
+    expect(listJobInstances).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      jest.advanceTimersByTime(29999);
+      await Promise.resolve();
+    });
+    expect(listJobInstances).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      jest.advanceTimersByTime(1);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(listJobInstances).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Completed")).toBeVisible();
+
+    await act(async () => {
+      jest.advanceTimersByTime(30000);
+      await Promise.resolve();
+    });
+    expect(listJobInstances).toHaveBeenCalledTimes(2);
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 it("removes the deleted unconfirmed row and reports a cleanup failure without rescanning", async () => {

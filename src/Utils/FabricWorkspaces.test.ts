@@ -16,11 +16,9 @@ import {
   clearTestToken,
   fabricLinks,
   FabricAuthenticationRequiredError,
-  getFabricEnvironment,
   getTestTokenExpiry,
   isReverseEtlSupported,
   listFabricWorkspaces,
-  setFabricEnvironment,
   setTestToken,
 } from "./FabricWorkspaces";
 
@@ -277,30 +275,14 @@ describe("test tokens", () => {
     await expect(acquireFabricToken()).rejects.toThrow("MSAL used");
   });
 
-  it("default to MSIT in development builds, and to production otherwise", async () => {
+  it("always uses the production Fabric API host", async () => {
     const fetchMock = jest.spyOn(globalThis, "fetch");
     fetchMock.mockReset().mockResolvedValue({ ok: true, status: 200, json: async () => ({ value: [] }) } as Response);
-    try {
-      expect(getFabricEnvironment()).toBe("msit");
-      await listFabricWorkspaces("token", new AbortController().signal);
-      expect(fetchMock.mock.calls[0][0]).toBe("https://msitapi.fabric.microsoft.com/v1/workspaces");
-
-      setFabricEnvironment("prod");
-      await listFabricWorkspaces("token", new AbortController().signal);
-      expect(fetchMock.mock.calls[1][0]).toBe("https://api.fabric.microsoft.com/v1/workspaces");
-
-      setFabricEnvironment("msit");
-      process.env.NODE_ENV = "production";
-      expect(getFabricEnvironment()).toBe("prod");
-      expect(() => setFabricEnvironment("msit")).toThrow("only available in development builds");
-    } finally {
-      process.env.NODE_ENV = "development";
-      setFabricEnvironment("msit");
-    }
+    await listFabricWorkspaces("token", new AbortController().signal);
+    expect(fetchMock.mock.calls[0][0]).toBe("https://api.fabric.microsoft.com/v1/workspaces");
   });
 
-  it("link to the public Fabric host with the developer experience on MSIT too", () => {
-    expect(getFabricEnvironment()).toBe("msit");
+  it("links to the public Fabric host with the developer experience", () => {
     expect(fabricLinks.copyJob("ws", "job")).toBe(
       "https://app.fabric.microsoft.com/groups/ws/copyjobs/job?experience=fabric-developer",
     );

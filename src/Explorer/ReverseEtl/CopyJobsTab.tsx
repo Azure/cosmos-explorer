@@ -53,7 +53,13 @@ interface ListedJob {
   row: CopyJobRow;
   unconfirmed: boolean;
   busy: boolean;
+  polling?: boolean;
   latest?: JobInstance | null;
+}
+
+interface PendingRunRetry {
+  row: CopyJobRow;
+  previousLatest: JobInstance | null;
 }
 
 const useStyles = makeStyles({
@@ -109,6 +115,12 @@ const useStyles = makeStyles({
     minWidth: "280px",
     whiteSpace: "nowrap",
   },
+  compactSpinner: {
+    gap: tokens.spacingHorizontalS,
+  },
+  spinnerLabel: {
+    padding: 0,
+  },
   actionColumn: {
     maxWidth: "48px",
     minWidth: "48px",
@@ -157,6 +169,43 @@ interface CopyJobsTabProps {
 
 const refreshButtonId = "reverseEtlRefreshButton";
 const learnMoreUrl = "https://learn.microsoft.com/fabric/data-factory/what-is-copy-job";
+const runPollIntervalMs = 1000;
+const runPollAttempts = 60;
+const inProgressPollIntervalMs = 30000;
+const queuedRun: JobInstance = { id: "", status: "Queued" };
+
+const waitForPoll = (signal: AbortSignal, intervalMs = runPollIntervalMs): Promise<void> =>
+  new Promise((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timeout);
+      resolve();
+    };
+    const timeout = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, intervalMs);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+
+const displayRunStatus = (status: string): string => {
+  switch (status) {
+    case "Queued":
+      return t("reverseEtl.copyJobs.statusQueued");
+    case "NotStarted":
+      return t("reverseEtl.copyJobs.statusNotStarted");
+    case "InProgress":
+      return t("reverseEtl.copyJobs.statusInProgress");
+    case "Completed":
+      return t("reverseEtl.copyJobs.statusCompleted");
+    case "Failed":
+      return t("reverseEtl.copyJobs.statusFailed");
+    case "Canceled":
+    case "Cancelled":
+      return t("reverseEtl.copyJobs.statusCancelled");
+    default:
+      return status;
+  }
+};
 
 const lastRunDisplay = (latest: ListedJob["latest"]): { status: string; time?: string } => {
   if (!latest) {
@@ -164,7 +213,7 @@ const lastRunDisplay = (latest: ListedJob["latest"]): { status: string; time?: s
   }
   const start = latest.startTimeUtc ? new Date(latest.startTimeUtc).toLocaleString() : "";
   return {
-    status: latest.status,
+    status: displayRunStatus(latest.status),
     time: latest.endTimeUtc
       ? t("reverseEtl.copyJobs.lastRunTime", {
           start,
@@ -177,6 +226,8 @@ const lastRunDisplay = (latest: ListedJob["latest"]): { status: string; time?: s
 export const CopyJobsTab: React.FC<CopyJobsTabProps> = ({ databaseId, containerId, onCommandBarButtonsChange }) => {
   const styles = useStyles();
   const controller = useRef<AbortController>();
+  const jobsRef = useRef<ListedJob[]>([]);
+  const lastInProgressPoll = useRef(new Map<CopyJobRow, number>());
   const firstScan = useRef(true);
   const copyJobPaneOpen = useRef(false);
   const paneReachedCreate = useRef(false);
@@ -188,6 +239,7 @@ export const CopyJobsTab: React.FC<CopyJobsTabProps> = ({ databaseId, containerI
   const [unreadable, setUnreadable] = useState(0);
   const [workspacesFailed, setWorkspacesFailed] = useState(0);
   const [error, setError] = useState<unknown>();
+  const [pendingRunRetry, setPendingRunRetry] = useState<PendingRunRetry>();
   const [draft, setDraft] = useState<CopyJobDraftV1>();
   const [promptOpen, setPromptOpen] = useState(false);
   const [autoOpen, setAutoOpen] = useState<{ draft?: CopyJobDraftV1 }>();
@@ -202,7 +254,7 @@ export const CopyJobsTab: React.FC<CopyJobsTabProps> = ({ databaseId, containerI
     [databaseId, containerId],
   );
 
-  const updateRow = useCallback((row: CopyJobRow, change: Partial<Pick<ListedJob, "latest" | "busy">>) => {
+  const updateRow = useCallback((row: CopyJobRow, change: Partial<Pick<ListedJob, "latest" | "busy" | "polling">>) => {
     setJobs((current) => current.map((job) => (job.row === row ? { ...job, ...change } : job)));
   }, []);
 
@@ -212,21 +264,128 @@ export const CopyJobsTab: React.FC<CopyJobsTabProps> = ({ databaseId, containerI
   }, []);
 
   const readLatest = useCallback(
-    async (token: string, row: CopyJobRow, signal: AbortSignal) => {
+    async (
+      token: string,
+      row: CopyJobRow,
+      signal: AbortSignal,
+      pendingRun?: { previousLatest: JobInstance | null },
+    ) => {
       try {
-        const [latest] = await listJobInstances(token, row.workspace.id, row.job.id, signal);
+        let latest: JobInstance | undefined;
+        for (let attempt = 0; attempt < runPollAttempts && !signal.aborted; attempt++) {
+          [latest] = await listJobInstances(token, row.workspace.id, row.job.id, signal);
+          if (!pendingRun || (latest !== undefined && latest.id !== pendingRun.previousLatest?.id)) {
+            break;
+          }
+          if (attempt === runPollAttempts - 1) {
+            setPendingRunRetry({ row, previousLatest: pendingRun.previousLatest });
+            throw new Error(t("reverseEtl.copyJobs.runStatusTimeout"));
+          }
+          await waitForPoll(signal);
+        }
         if (!signal.aborted) {
-          updateRow(row, { latest: latest ?? null, busy: false });
+          updateRow(row, { latest: latest ?? null, busy: false, polling: false });
+          setPendingRunRetry(undefined);
         }
       } catch (err) {
         if (!signal.aborted) {
-          updateRow(row, { busy: false });
+          updateRow(row, {
+            ...(pendingRun ? { latest: pendingRun.previousLatest } : {}),
+            busy: false,
+            polling: false,
+          });
           showError(err);
         }
       }
     },
     [showError, updateRow],
   );
+
+  useEffect(() => {
+    const pollingController = new AbortController();
+    let requestInFlight = false;
+    const interval = setInterval(() => {
+      if (requestInFlight) {
+        return;
+      }
+      const now = Date.now();
+      const rowsToPoll = jobsRef.current.filter(({ row, latest, polling }) => {
+        if (polling || latest?.status === "Queued" || latest?.status === "NotStarted") {
+          return !polling;
+        }
+        if (latest?.status !== "InProgress") {
+          lastInProgressPoll.current.delete(row);
+          return false;
+        }
+        const lastPoll = lastInProgressPoll.current.get(row) ?? now;
+        if (now - lastPoll < inProgressPollIntervalMs) {
+          lastInProgressPoll.current.set(row, lastPoll);
+          return false;
+        }
+        lastInProgressPoll.current.set(row, now);
+        return true;
+      });
+      if (rowsToPoll.length === 0) {
+        return;
+      }
+      requestInFlight = true;
+      void (async () => {
+        try {
+          const token = await acquireToken("fabric");
+          const results = await Promise.all(
+            rowsToPoll.map(async ({ row }) => {
+              try {
+                const [latest] = await listJobInstances(token, row.workspace.id, row.job.id, pollingController.signal);
+                return { row, latest: latest ?? null };
+              } catch (err) {
+                if (!pollingController.signal.aborted) {
+                  showError(err);
+                }
+                return undefined;
+              }
+            }),
+          );
+          if (!pollingController.signal.aborted) {
+            const latestByRow = new Map(
+              results
+                .filter((result): result is NonNullable<typeof result> => result !== undefined)
+                .map((result) => [result.row, result.latest]),
+            );
+            setJobs((current) =>
+              current.map((job) => (latestByRow.has(job.row) ? { ...job, latest: latestByRow.get(job.row) } : job)),
+            );
+          }
+        } catch (err) {
+          if (!pollingController.signal.aborted) {
+            showError(err);
+          }
+        } finally {
+          requestInFlight = false;
+        }
+      })();
+    }, runPollIntervalMs);
+
+    return () => {
+      clearInterval(interval);
+      pollingController.abort();
+    };
+  }, [showError]);
+
+  useEffect(() => {
+    jobsRef.current = jobs;
+    const activeRows = new Set(jobs.filter(({ latest }) => latest?.status === "InProgress").map(({ row }) => row));
+    const now = Date.now();
+    activeRows.forEach((row) => {
+      if (!lastInProgressPoll.current.has(row)) {
+        lastInProgressPoll.current.set(row, now);
+      }
+    });
+    lastInProgressPoll.current.forEach((_, row) => {
+      if (!activeRows.has(row)) {
+        lastInProgressPoll.current.delete(row);
+      }
+    });
+  }, [jobs]);
 
   const scan = useCallback(
     async (authorize = false) => {
@@ -243,6 +402,7 @@ export const CopyJobsTab: React.FC<CopyJobsTabProps> = ({ databaseId, containerI
       setUnreadable(0);
       setWorkspacesFailed(0);
       setError(undefined);
+      setPendingRunRetry(undefined);
       setScanning(true);
       try {
         const token = authorize ? await acquireToken("fabric", true) : await acquireToken("fabric");
@@ -393,20 +553,43 @@ export const CopyJobsTab: React.FC<CopyJobsTabProps> = ({ databaseId, containerI
       return;
     }
     setError(undefined);
-    updateRow(row, { busy: true });
+    setPendingRunRetry(undefined);
+    const previousLatest = jobs.find((job) => job.row === row)?.latest ?? null;
+    updateRow(row, { busy: true, polling: false });
     try {
       const token = await acquireToken("fabric");
       if (cancelId) {
         await cancelJobInstance(token, row.workspace.id, row.job.id, cancelId, signal);
       } else {
         await runCopyJob(token, row.workspace.id, row.job.id, signal);
+        updateRow(row, { latest: queuedRun, busy: false, polling: true });
       }
       if (!signal.aborted) {
-        await readLatest(token, row, signal);
+        await readLatest(token, row, signal, cancelId === undefined ? { previousLatest } : undefined);
       }
     } catch (err) {
       if (!signal.aborted) {
-        updateRow(row, { busy: false });
+        updateRow(row, { busy: false, polling: false });
+        showError(err);
+      }
+    }
+  };
+
+  const retryPendingRun = async () => {
+    const signal = controller.current?.signal;
+    if (!pendingRunRetry || !signal || signal.aborted) {
+      return;
+    }
+    const { row, previousLatest } = pendingRunRetry;
+    setError(undefined);
+    setPendingRunRetry(undefined);
+    updateRow(row, { latest: queuedRun, busy: false, polling: true });
+    try {
+      const token = await acquireToken("fabric");
+      await readLatest(token, row, signal, { previousLatest });
+    } catch (err) {
+      if (!signal.aborted) {
+        updateRow(row, { latest: previousLatest, busy: false, polling: false });
         showError(err);
       }
     }
@@ -488,7 +671,15 @@ export const CopyJobsTab: React.FC<CopyJobsTabProps> = ({ databaseId, containerI
                   </MenuTrigger>
                   <MenuPopover>
                     <MenuList>
-                      <MenuItem disabled={busy} onClick={() => runOrCancel(row)}>
+                      <MenuItem
+                        disabled={
+                          busy ||
+                          latest?.status === "Queued" ||
+                          latest?.status === "NotStarted" ||
+                          latest?.status === "InProgress"
+                        }
+                        onClick={() => runOrCancel(row)}
+                      >
                         {t("reverseEtl.copyJobs.runNow")}
                       </MenuItem>
                       <MenuItem
@@ -517,11 +708,15 @@ export const CopyJobsTab: React.FC<CopyJobsTabProps> = ({ databaseId, containerI
           <TableRow>
             <TableCell colSpan={columns.length}>
               <Spinner
+                className={styles.compactSpinner}
                 size="tiny"
                 labelPosition="after"
-                label={
-                  progress ? t("reverseEtl.copyJobs.progress", progress) : t("reverseEtl.copyJobs.progressStarting")
-                }
+                label={{
+                  children: progress
+                    ? t("reverseEtl.copyJobs.progress", progress)
+                    : t("reverseEtl.copyJobs.progressStarting"),
+                  className: styles.spinnerLabel,
+                }}
               />
             </TableCell>
           </TableRow>
@@ -624,11 +819,18 @@ export const CopyJobsTab: React.FC<CopyJobsTabProps> = ({ databaseId, containerI
       {error !== undefined && error !== null && (
         <MessageBar intent="error">
           <MessageBarBody>{error instanceof Error ? error.message : stringifyError(error)}</MessageBarBody>
-          {error instanceof FabricAuthenticationRequiredError && (
+          {(error instanceof FabricAuthenticationRequiredError || pendingRunRetry) && (
             <MessageBarActions>
-              <Button size="small" onClick={() => scan(true)}>
-                {t("reverseEtl.checks.authorize")}
-              </Button>
+              {error instanceof FabricAuthenticationRequiredError && (
+                <Button size="small" onClick={() => scan(true)}>
+                  {t("reverseEtl.checks.authorize")}
+                </Button>
+              )}
+              {pendingRunRetry && (
+                <Button size="small" onClick={retryPendingRun}>
+                  {t("common.tryAgain")}
+                </Button>
+              )}
             </MessageBarActions>
           )}
         </MessageBar>
