@@ -379,9 +379,12 @@ export const CreateCopyJobPanel: React.FC<CreateCopyJobPanelProps> = ({
         setStepIndex(3);
         setResumeStage("create");
       } else {
-        setStepIndex(2);
+        const savedStepIndex = draft.step === "source" ? 0 : draft.step === "job" ? 1 : 2;
+        setStepIndex(savedStepIndex);
         setResumeStage(undefined);
-        void checkConnections();
+        if (savedStepIndex === 2) {
+          void checkConnections();
+        }
       }
     }
   }, [

@@ -134,6 +134,14 @@ const scriptEligibility = (result: WorkspaceEligibility) =>
   });
 
 describe("resuming a draft", () => {
+  it("restores a draft on Define job when it was closed there", async () => {
+    await showPanel([], { ...draft, step: "job" });
+    expect(await screen.findByRole("textbox", { name: "Copy job name" })).toHaveValue("Saved job");
+    expect(stepButton("Define job")).toHaveAttribute("aria-current", "step");
+    expect(stepButton("Review")).not.toHaveAttribute("aria-current");
+    expect(listConnections).not.toHaveBeenCalled();
+  });
+
   it("restores a valid draft on Review with the saved job settings", async () => {
     await showPanel([], draft);
     expect(await screen.findByText("Saved job")).toBeVisible();

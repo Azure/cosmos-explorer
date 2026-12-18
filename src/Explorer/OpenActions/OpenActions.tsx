@@ -1,5 +1,6 @@
 // TODO convert this file to an action registry in order to have actions and their handlers be more tightly coupled.
 import { useDatabases } from "Explorer/useDatabases";
+import { openReverseEtlCopyJobsTab } from "Explorer/Tabs/ReverseEtlCopyJobsTab";
 import { isFabricMirrored } from "Platform/Fabric/FabricUtil";
 import React from "react";
 import { ActionContracts } from "../../Contracts/ExplorerContracts";
@@ -158,6 +159,14 @@ function openCollectionTab(
             action.tabKind === ActionContracts.TabKind[ActionContracts.TabKind.ScaleSettings]
           ) {
             collection.onSettingsClick();
+            break;
+          }
+
+          if (
+            action.tabKind === ActionContracts.TabKind.ReverseEtlCopyJobs ||
+            action.tabKind === ActionContracts.TabKind[ActionContracts.TabKind.ReverseEtlCopyJobs]
+          ) {
+            openReverseEtlCopyJobsTab(collection, { autoOpenDraft: false });
             break;
           }
         }

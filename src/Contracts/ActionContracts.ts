@@ -10,6 +10,7 @@ export enum TabKind {
   SQLQuery,
   ScaleSettings,
   MongoQuery,
+  ReverseEtlCopyJobs,
 }
 
 /**

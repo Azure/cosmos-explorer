@@ -74,7 +74,7 @@ const draft: CopyJobDraftV1 = {
 
 const scriptScan = (...events: CopyJobScanEvent[]) =>
   jest.mocked(scanCopyJobs).mockImplementationOnce(async (_token, _target, emit) => events.forEach(emit));
-const renderTab = () => {
+const renderTab = (autoOpenDraft = true) => {
   const Harness = () => {
     const [buttons, setButtons] = React.useState<CommandButtonComponentProps[]>([]);
     return (
@@ -91,7 +91,12 @@ const renderTab = () => {
             </button>
           ))}
         </div>
-        <CopyJobsTab databaseId="sales" containerId="orders" onCommandBarButtonsChange={setButtons} />
+        <CopyJobsTab
+          databaseId="sales"
+          containerId="orders"
+          autoOpenDraft={autoOpenDraft}
+          onCommandBarButtonsChange={setButtons}
+        />
       </>
     );
   };
@@ -158,6 +163,16 @@ it("automatically opens the saved draft once for an empty first scan", async () 
   fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
   await waitForScan(2);
   expect(mockOpenSidePanel).toHaveBeenCalledTimes(1);
+});
+
+it("shows the saved draft without automatically opening it when the tab is restored", async () => {
+  jest.mocked(loadDraft).mockReturnValue(draft);
+  scriptScan();
+  renderTab(false);
+  expect(await screen.findByText(/Copy job setup wasn't finished/)).toBeVisible();
+  await waitForScan(1);
+  expect(mockOpenSidePanel).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: "Resume" })).toBeEnabled();
 });
 
 it("refreshes the draft and scans when a copy-job pane is closed", async () => {

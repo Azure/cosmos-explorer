@@ -164,6 +164,7 @@ const useStyles = makeStyles({
 interface CopyJobsTabProps {
   databaseId: string;
   containerId: string;
+  autoOpenDraft?: boolean;
   onCommandBarButtonsChange?: (buttons: CommandButtonComponentProps[]) => void;
 }
 
@@ -223,7 +224,12 @@ const lastRunDisplay = (latest: ListedJob["latest"]): { status: string; time?: s
   };
 };
 
-export const CopyJobsTab: React.FC<CopyJobsTabProps> = ({ databaseId, containerId, onCommandBarButtonsChange }) => {
+export const CopyJobsTab: React.FC<CopyJobsTabProps> = ({
+  databaseId,
+  containerId,
+  autoOpenDraft = true,
+  onCommandBarButtonsChange,
+}) => {
   const styles = useStyles();
   const controller = useRef<AbortController>();
   const jobsRef = useRef<ListedJob[]>([]);
@@ -450,14 +456,14 @@ export const CopyJobsTab: React.FC<CopyJobsTabProps> = ({ databaseId, containerI
           setScanning(false);
           if (firstScan.current) {
             firstScan.current = false;
-            if (!found && !failed) {
+            if (!found && !failed && autoOpenDraft) {
               setAutoOpen({ draft: currentDraft });
             }
           }
         }
       }
     },
-    [getTarget, readLatest, showError],
+    [autoOpenDraft, getTarget, readLatest, showError],
   );
 
   useEffect(() => {

@@ -1,3 +1,4 @@
+import { ActionType, OpenCollectionTab, TabKind } from "Contracts/ActionContracts";
 import * as ViewModels from "Contracts/ViewModels";
 import { CommandButtonComponentProps } from "Explorer/Controls/CommandButton/CommandButtonComponent";
 import { CopyJobsTab } from "Explorer/ReverseEtl/CopyJobsTab";
@@ -6,14 +7,32 @@ import { t } from "Localization/t";
 import { useTabs } from "hooks/useTabs";
 import React from "react";
 
+interface ReverseEtlCopyJobsTabOptions extends ViewModels.TabOptions {
+  autoOpenDraft?: boolean;
+}
+
 export class ReverseEtlCopyJobsTab extends TabsBase {
   private commandBarButtons: CommandButtonComponentProps[] = [];
+  private readonly autoOpenDraft: boolean;
+  protected persistedState: OpenCollectionTab;
+
+  constructor(options: ReverseEtlCopyJobsTabOptions) {
+    super(options);
+    this.autoOpenDraft = options.autoOpenDraft ?? true;
+    this.persistedState = {
+      actionType: ActionType.OpenCollectionTab,
+      tabKind: TabKind.ReverseEtlCopyJobs,
+      databaseResourceId: options.collection.databaseId,
+      collectionResourceId: options.collection.id(),
+    };
+  }
 
   public render(): JSX.Element {
     return (
       <CopyJobsTab
         databaseId={this.collection.databaseId}
         containerId={this.collection.id()}
+        autoOpenDraft={this.autoOpenDraft}
         onCommandBarButtonsChange={this.setCommandBarButtons}
       />
     );
@@ -29,7 +48,10 @@ export class ReverseEtlCopyJobsTab extends TabsBase {
   };
 }
 
-export const openReverseEtlCopyJobsTab = (collection: ViewModels.Collection): void => {
+export const openReverseEtlCopyJobsTab = (
+  collection: ViewModels.Collection,
+  options?: { autoOpenDraft?: boolean },
+): void => {
   const { getTabs, activateTab, activateNewTab } = useTabs.getState();
   const tabKind = ViewModels.CollectionTabKind.ReverseEtlCopyJobs;
   const [existing] = getTabs(
@@ -49,6 +71,7 @@ export const openReverseEtlCopyJobsTab = (collection: ViewModels.Collection): vo
       collection,
       node: collection,
       tabPath: `${collection.databaseId}>${collection.id()}>${title}`,
+      autoOpenDraft: options?.autoOpenDraft,
     }),
   );
 };

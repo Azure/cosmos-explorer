@@ -2,7 +2,12 @@ import * as ko from "knockout";
 import { ActionContracts } from "../../Contracts/ExplorerContracts";
 import * as ViewModels from "../../Contracts/ViewModels";
 import Explorer from "../Explorer";
+import { openReverseEtlCopyJobsTab } from "../Tabs/ReverseEtlCopyJobsTab";
 import { handleOpenAction } from "./OpenActions";
+
+jest.mock("../Tabs/ReverseEtlCopyJobsTab", () => ({
+  openReverseEtlCopyJobsTab: jest.fn(),
+}));
 
 describe("OpenActions", () => {
   describe("handleOpenAction", () => {
@@ -470,6 +475,24 @@ describe("OpenActions", () => {
           handleOpenAction(action, [database], explorer);
           expect(collection.onSettingsClick).toHaveBeenCalled();
         });
+      });
+
+      describe("ReverseEtlCopyJobs tab kind", () => {
+        it.each(["ReverseEtlCopyJobs", ActionContracts.TabKind.ReverseEtlCopyJobs])(
+          "opens the copy jobs tab for %s",
+          (tabKind) => {
+            const action = {
+              actionType: "OpenCollectionTab",
+              tabKind,
+              databaseResourceId: "db",
+              collectionResourceId: "coll",
+            };
+
+            database.collections([collection]);
+            handleOpenAction(action, [database], explorer);
+            expect(openReverseEtlCopyJobsTab).toHaveBeenCalledWith(collection, { autoOpenDraft: false });
+          },
+        );
       });
     });
   });
