@@ -4,7 +4,8 @@ import React from "react";
 import { KeyCodes } from "../../Common/Constants";
 
 interface SplashScreenButtonProps {
-  imgSrc: string;
+  imgSrc?: string;
+  icon?: JSX.Element;
   title: string;
   description: string;
   onClick: () => void;
@@ -21,7 +22,7 @@ const useStyles = makeStyles({
     backgroundColor: "var(--colorNeutralBackground1)",
     color: "var(--colorNeutralForeground1)",
     width: "100%",
-    minHeight: "150px",
+    minHeight: "120px",
     cursor: "pointer",
     "&:hover": {
       backgroundColor: "var(--colorNeutralBackground1Hover)",
@@ -49,6 +50,7 @@ export const SplashScreenButton: React.FC<SplashScreenButtonProps> = ({
   description,
   onClick,
   imgSize,
+  icon,
 }: SplashScreenButtonProps): JSX.Element => {
   const styles = useStyles();
 
@@ -67,7 +69,9 @@ export const SplashScreenButton: React.FC<SplashScreenButtonProps> = ({
       role="button"
     >
       <div>
-        <img src={imgSrc} alt={title} aria-hidden="true" {...(imgSize ? { height: imgSize, width: imgSize } : {})} />
+        {icon ?? (
+          <img src={imgSrc} alt={title} aria-hidden="true" {...(imgSize ? { height: imgSize, width: imgSize } : {})} />
+        )}
       </div>
       <Stack className={styles.content}>
         <Text className={styles.title}>{title}</Text>

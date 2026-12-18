@@ -10,7 +10,8 @@ Azure Cosmos DB container. APIs, permissions and the credential decision are in
 
 ## 1. Summary
 
-- **Entry point:** container context menu, "Copy data from Fabric OneLake".
+- **Entry points:** container context menu and the Home card, "Copy data from Fabric OneLake". The Home card asks
+  for the destination database and container before opening the management tab.
 - **Management tab:** lists every copy job that writes to this container, whoever created it. Fabric is the system
   of record.
 - **Create pane:** a right-side pane with one step at a time, with Back, Next and Cancel. Not one long form, not a
@@ -41,7 +42,7 @@ Azure Cosmos DB container. APIs, permissions and the credential decision are in
 
 ## 3. Management tab
 
-Opened from the container context menu. One tab per container.
+Opened from the container context menu or the Home card. One tab per container.
 
 ### 3.1 Which jobs are listed
 

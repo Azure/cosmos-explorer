@@ -161,6 +161,15 @@
       "unreadable": "{{count}} copy jobs couldn't be checked.",
       "workspacesFailed": "{{count}} workspaces couldn't be checked."
     },
+    "home": {
+      "title": "Open OneLake copy jobs",
+      "description": "Choose a destination container and manage its Fabric copy jobs.",
+      "instructions": "Select the Azure Cosmos DB container that receives data from Fabric OneLake.",
+      "database": "Database",
+      "container": "Container",
+      "loadingContainers": "Loading containers…",
+      "open": "Open"
+    },
     "source": "Destination: {{databaseId}} / {{containerId}}",
     "description": "Check that Data Explorer can call each Fabric and OneLake API that Reverse ETL needs. Nothing is copied into this container.",
     "authenticationRequired": "Authorization requires interaction. Select Authorize to continue with your signed-in account. You may need to grant consent or complete sign-in.",

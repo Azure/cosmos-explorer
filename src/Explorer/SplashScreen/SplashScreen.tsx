@@ -16,12 +16,17 @@ import { sendMessage } from "Common/MessageHandler";
 import { MessageTypes } from "Contracts/ExplorerContracts";
 import { TerminalKind } from "Contracts/ViewModels";
 import { SplashScreenButton } from "Explorer/SplashScreen/SplashScreenButton";
+import { ReverseEtlHomeButton } from "Explorer/SplashScreen/ReverseEtlHomeButton";
+import { openReverseEtlCopyJobsTab } from "Explorer/Tabs/ReverseEtlCopyJobsTab";
+import { reportError } from "Explorer/ReverseEtl/reportError";
 import { Keys, t } from "Localization";
 import { Action } from "Shared/Telemetry/TelemetryConstants";
 import { traceOpen } from "Shared/Telemetry/TelemetryProcessor";
 import { useCarousel } from "hooks/useCarousel";
 import { usePostgres } from "hooks/usePostgres";
 import { ReactTabKind, useTabs } from "hooks/useTabs";
+import { extractFeatures } from "Platform/Hosted/extractFeatures";
+import { isReverseEtlSupported } from "Utils/FabricWorkspaces";
 import * as React from "react";
 import ConnectIcon from "../../../images/Connect_color.svg";
 import ContainersIcon from "../../../images/Containers.svg";
@@ -212,6 +217,12 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ explorer }) => {
           (state) => state.sampleDataResourceTokenCollection,
         ),
       },
+      {
+        dispose: useDatabases.subscribe(
+          () => setState({}),
+          (state) => state.databases,
+        ),
+      },
     );
 
     return () => {
@@ -229,6 +240,18 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ explorer }) => {
     MostRecentActivity.clear(userContext.databaseAccount?.name);
     setState({});
   };
+  const showReverseEtl =
+    (userContext.features.enableReverseEtl || extractFeatures().enableReverseEtl) && isReverseEtlSupported();
+  const reverseEtlDatabases = useDatabases.getState().databases.map((database) => ({
+    id: database.id(),
+    loadContainers: async () => {
+      await database.loadCollections();
+      return (database.collections() ?? []).map((collection) => ({
+        id: collection.id(),
+        open: () => openReverseEtlCopyJobsTab(collection),
+      }));
+    },
+  }));
 
   const getSplashScreenButtons = (): JSX.Element => {
     if (userContext.apiType === "SQL") {
@@ -259,16 +282,23 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ explorer }) => {
             />
           </Stack>
           <Stack className="splashStackRow" horizontal>
-            <SplashScreenButton
-              imgSrc={CosmosDBIcon}
-              imgSize={35}
-              title={t(Keys.splashScreen.samplesGallery.title)}
-              description={t(Keys.splashScreen.samplesGallery.description)}
-              onClick={() => {
-                window.open("https://azurecosmosdb.github.io/gallery/?tags=example", "_blank");
-                traceOpen(Action.LearningResourcesClicked, { apiType: userContext.apiType });
-              }}
-            />
+            {showReverseEtl ? (
+              <ReverseEtlHomeButton
+                databases={reverseEtlDatabases}
+                onError={(error) => reportError(t("reverseEtl.home.title"), error)}
+              />
+            ) : (
+              <SplashScreenButton
+                imgSrc={CosmosDBIcon}
+                imgSize={35}
+                title={t(Keys.splashScreen.samplesGallery.title)}
+                description={t(Keys.splashScreen.samplesGallery.description)}
+                onClick={() => {
+                  window.open("https://azurecosmosdb.github.io/gallery/?tags=example", "_blank");
+                  traceOpen(Action.LearningResourcesClicked, { apiType: userContext.apiType });
+                }}
+              />
+            )}
             <SplashScreenButton
               imgSrc={ConnectIcon}
               title={t(Keys.splashScreen.connectCard.title)}
@@ -276,6 +306,20 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ explorer }) => {
               onClick={() => useTabs.getState().openAndActivateReactTab(ReactTabKind.Connect)}
             />
           </Stack>
+          {showReverseEtl && (
+            <Stack className="splashStackRow" horizontal>
+              <SplashScreenButton
+                imgSrc={CosmosDBIcon}
+                imgSize={35}
+                title={t(Keys.splashScreen.samplesGallery.title)}
+                description={t(Keys.splashScreen.samplesGallery.description)}
+                onClick={() => {
+                  window.open("https://azurecosmosdb.github.io/gallery/?tags=example", "_blank");
+                  traceOpen(Action.LearningResourcesClicked, { apiType: userContext.apiType });
+                }}
+              />
+            </Stack>
+          )}
         </Stack>
       );
     }

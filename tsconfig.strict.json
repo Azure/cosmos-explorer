@@ -75,6 +75,8 @@
     "./src/Explorer/ReverseEtl/types.ts",
     "./src/Explorer/ReverseEtl/workspaceEligibility.ts",
     "./src/Explorer/ReverseEtl/workspaceEligibility.test.ts",
+    "./src/Explorer/SplashScreen/ReverseEtlHomeButton.tsx",
+    "./src/Explorer/SplashScreen/ReverseEtlHomeButton.test.tsx",
     "./src/Explorer/Tables/Constants.ts",
     "./src/Explorer/Tables/CqlUtilities.test.ts",
     "./src/Explorer/Tables/CqlUtilities.ts",
