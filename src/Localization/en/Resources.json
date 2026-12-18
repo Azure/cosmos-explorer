@@ -76,7 +76,7 @@
       "refreshItems": "Refresh lakehouses and warehouses",
       "refreshTables": "Refresh tables",
       "checkingConnections": "Checking existing connections…",
-      "checkingDuplicates": "Checking for existing copy jobs…",
+      "checkingDuplicates": "Checking for duplicate copy jobs…",
       "editSource": "Edit source",
       "editJob": "Edit job",
       "account": "Account",
