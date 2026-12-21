@@ -44,6 +44,7 @@ interface Options {
   host: string;
   path: string;
   apiVersion: string;
+  ignoreApiVersionOverride?: boolean;
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD";
   body?: unknown;
   queryParams?: ARMQueryParams;
@@ -61,6 +62,7 @@ export async function armRequestWithoutPolling<T>({
   host,
   path,
   apiVersion,
+  ignoreApiVersionOverride,
   method,
   body: requestBody,
   queryParams,
@@ -70,7 +72,7 @@ export async function armRequestWithoutPolling<T>({
   timeoutMs,
 }: Options): Promise<{ result: T; operationStatusUrl: string }> {
   const url = new URL(path, host);
-  url.searchParams.append("api-version", configContext.armAPIVersion || apiVersion);
+  url.searchParams.append("api-version", (!ignoreApiVersionOverride && configContext.armAPIVersion) || apiVersion);
   if (queryParams) {
     queryParams.filter && url.searchParams.append("$filter", queryParams.filter);
     queryParams.metricNames && url.searchParams.append("metricnames", queryParams.metricNames);
@@ -124,6 +126,7 @@ export async function armRequest<T>({
   host,
   path,
   apiVersion,
+  ignoreApiVersionOverride,
   method,
   body: requestBody,
   queryParams,
@@ -136,6 +139,7 @@ export async function armRequest<T>({
     host,
     path,
     apiVersion,
+    ignoreApiVersionOverride,
     method,
     body: requestBody,
     queryParams,

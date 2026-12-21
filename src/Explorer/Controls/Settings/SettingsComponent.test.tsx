@@ -1,9 +1,10 @@
 import { IndexingPolicy } from "@azure/cosmos";
 import "@testing-library/jest-dom";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { FullTextPolicy } from "Contracts/DataModels";
 import { ContainerPolicyComponentProps } from "./SettingsSubComponents/ContainerPolicyComponent";
 import { logConsoleError } from "Utils/NotificationConsoleUtils";
+import { ContainerIngestionMode, requestContainerIngestionMode } from "Utils/arm/containerIngestionMode";
 import { AuthType } from "AuthType";
 import { shallow } from "enzyme";
 import { useIndexingPolicyStore } from "Explorer/Tabs/QueryTab/ResultsView";
@@ -20,6 +21,7 @@ import { SettingsComponent, SettingsComponentProps, SettingsComponentState } fro
 import { TtlType, isDirty } from "./SettingsUtils";
 import { collection } from "./TestUtils";
 let mockRenderRealContainerPolicy = false;
+jest.mock("Utils/arm/containerIngestionMode");
 jest.mock("../../../Common/dataAccess/getIndexTransformationProgress", () => ({
   getIndexTransformationProgress: jest.fn().mockReturnValue(undefined),
 }));
@@ -66,6 +68,105 @@ jest.mock("./SettingsSubComponents/ContainerPolicyComponent", () => ({
     );
   },
 }));
+
+describe("Container ingestion mode", () => {
+  const request = jest.mocked(requestContainerIngestionMode);
+  const inactive = { requestedState: "Disable", status: "Inactive" } as const;
+  const active = {
+    requestedState: "Enable",
+    status: "Active",
+    activePeriodExpiresAt: "2026-12-28T08:00:00Z",
+  } as const;
+  const previousAccount = userContext.databaseAccount;
+  const setup = async (capability = true, sharedThroughput = false, initialMode: ContainerIngestionMode = inactive) => {
+    jest.clearAllMocks();
+    request.mockReset().mockResolvedValue(initialMode);
+    updateUserContext({
+      databaseAccount: {
+        id: "account",
+        name: "account",
+        type: "Microsoft.DocumentDB/databaseAccounts",
+        location: "westus",
+        kind: "GlobalDocumentDB",
+        properties: {
+          capabilities: capability ? [{ name: "EnableContainerLevelIngestionMode", description: "" }] : [],
+        },
+      },
+    });
+    const settingsTab = new CollectionSettingsTabV2({
+      collection: sharedThroughput
+        ? {
+            ...collection,
+            offer: ko.observable<DataModels.Offer>(undefined),
+            getDatabase: () => ({ isDatabaseShared: () => true }) as ViewModels.Database,
+          }
+        : collection,
+      tabKind: ViewModels.CollectionTabKind.CollectionSettingsV2,
+      title: "Scale & Settings",
+      tabPath: "",
+      node: undefined,
+    });
+    const ref = React.createRef<SettingsComponent>();
+    await act(async () => {
+      render(<SettingsComponent ref={ref} settingsTab={settingsTab} />);
+    });
+    fireEvent.click(screen.getByRole("tab", { name: "Settings", exact: true }));
+    return ref.current!;
+  };
+
+  afterEach(() => {
+    updateUserContext({ databaseAccount: previousAccount });
+  });
+
+  it.each([
+    [false, false],
+    [true, true],
+  ])("hides the setting with capability %s and shared throughput %s", async (capability, sharedThroughput) => {
+    await setup(capability, sharedThroughput);
+    expect(screen.queryByRole("radiogroup", { name: "Ingestion Mode (preview)" })).not.toBeInTheDocument();
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("discards drafts and shows expiration only after ARM confirms activation", async () => {
+    const settings = await setup();
+    const group = screen.getByRole("radiogroup", { name: "Ingestion Mode (preview)" });
+    const off = within(group).getByRole("radio", { name: "Off" });
+    const on = within(group).getByRole("radio", { name: "On" });
+    expect(off).toBeChecked();
+    fireEvent.click(on);
+    expect(on).toBeChecked();
+    expect(settings.isSaveSettingsButtonEnabled()).toBe(true);
+    expect(settings.isDiscardSettingsButtonEnabled()).toBe(true);
+    expect(screen.queryByText(/Standard billing applies/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Save settings to enable Ingestion Mode/)).toBeVisible();
+    act(() => settings.onRevertClick());
+    expect(off).toBeChecked();
+    expect(request).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(on);
+    request.mockResolvedValueOnce(active);
+    await act(async () => settings.onSaveClick());
+    expect(request).toHaveBeenLastCalledWith("test", "test", "Enable");
+    expect(updateCollection).not.toHaveBeenCalled();
+    expect(screen.getByText(/Ingestion Mode is enabled.*December 28, 2026.*Standard billing applies/)).toBeVisible();
+    expect(settings.isSaveSettingsButtonEnabled()).toBe(false);
+
+    fireEvent.click(off);
+    request.mockRejectedValueOnce(new Error("Not permitted"));
+    await act(async () => settings.onSaveClick());
+    expect(screen.getByText("Couldn't save the Ingestion Mode settings. Not permitted")).toBeVisible();
+    expect(settings.isSaveSettingsButtonEnabled()).toBe(true);
+    await act(async () => settings.onSaveClick());
+    expect(request).toHaveBeenLastCalledWith("test", "test", "Disable");
+    expect(off).toBeChecked();
+    expect(screen.queryByText(/Standard billing applies/)).not.toBeInTheDocument();
+  });
+
+  it("shows active confirmation when ARM reports Active without an expiration", async () => {
+    await setup(true, false, { requestedState: "Enable", status: "Active" });
+    expect(await screen.findByText("Ingestion Mode is enabled for this container.")).toBeVisible();
+  });
+});
 
 describe("Settings full-text save lifecycle", () => {
   const policy: FullTextPolicy = {

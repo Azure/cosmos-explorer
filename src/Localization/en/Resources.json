@@ -953,6 +953,18 @@
         "hierarchicalPartitioned": "Hierarchically partitioned container.",
         "nonHierarchicalPartitioned": "Non-hierarchically partitioned container."
       },
+      "ingestionMode": {
+        "title": "Ingestion Mode (preview)",
+        "description": "Lowers the cost of ingesting new workloads into this container for a period of 14 days.",
+        "workload": "Optimal for initial onboarding or new bulk write workloads with minimal read or query transactions.",
+        "active": "Ingestion Mode is enabled for this container.",
+        "activeUntil": "Ingestion Mode is enabled for this container until {{expiration}}. Standard billing applies after that.",
+        "pendingSave": "Save settings to enable Ingestion Mode for this container.",
+        "notActive": "Ingestion Mode is not active. Current status: {{status}}.",
+        "unknownStatus": "unknown",
+        "loadError": "Couldn't load the Ingestion Mode settings. {{detail}}",
+        "saveError": "Couldn't save the Ingestion Mode settings. {{detail}}"
+      },
       "scale": {
         "freeTierInfo": "With free tier, you will get the first {{ru}} RU/s and {{storage}} GB of storage in this account for free. To keep your account free, keep the total RU/s across all resources in the account to {{ru}} RU/s.",
         "freeTierLearnMore": "Learn more.",

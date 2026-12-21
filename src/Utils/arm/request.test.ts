@@ -1,7 +1,9 @@
 import { armRequest } from "./request";
 import fetch from "node-fetch";
+import { configContext } from "../../ConfigContext";
 import { updateUserContext } from "../../UserContext";
 import { AuthType } from "../../AuthType";
+import { requestContainerIngestionMode } from "./containerIngestionMode";
 
 interface Global {
   Headers: unknown;
@@ -37,6 +39,60 @@ describe("ARM request", () => {
     });
     await armRequest({ apiVersion: "2001-01-01", host: "https://foo.com", path: "foo", method: "GET" });
     expect(window.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("uses the ingestion mode preview API and returns its completed settings", async () => {
+    updateUserContext({
+      subscriptionId: "test-subscription",
+      resourceGroup: "test-group",
+      databaseAccount: {
+        id: "test-account",
+        name: "test-account",
+        type: "Microsoft.DocumentDB/databaseAccounts",
+        location: "westus",
+        kind: "GlobalDocumentDB",
+        properties: {},
+      },
+    });
+    const operationUrl = new URL("/operations/test", configContext.ARM_ENDPOINT).href;
+    const headers = new Headers({ Location: operationUrl });
+    const resource = {
+      requestedState: "Enable",
+      status: "Active",
+      activePeriodExpiresAt: "2099-12-28T08:00:00Z",
+    };
+    const fetchMock = (window.fetch = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 201,
+        headers,
+        json: async () => ({ properties: { provisioningState: "Updating" } }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ properties: { provisioningState: "Succeeded", resource } }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => ({ properties: { provisioningState: "Succeeded", resource } }),
+      }));
+
+    await expect(requestContainerIngestionMode("test db", "items", "Enable")).resolves.toEqual(resource);
+    const url = new URL(fetchMock.mock.calls[0][0]);
+    expect(url.pathname).toBe(
+      "/subscriptions/test-subscription/resourceGroups/test-group/providers/Microsoft.DocumentDB/databaseAccounts/test-account/sqlDatabases/test%20db/containers/items/ingestionModeSettings/default",
+    );
+    expect(url.searchParams.get("api-version")).toBe("2026-09-01-preview");
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({
+      method: "PUT",
+      body: JSON.stringify({ properties: { resource: { requestedState: "Enable" } } }),
+    });
+    expect(fetchMock.mock.calls[1][0]).toBe(operationUrl);
+    expect(fetchMock.mock.calls[2][1]).toMatchObject({ method: "GET" });
   });
 
   it("should throw for failed async operations", async () => {
