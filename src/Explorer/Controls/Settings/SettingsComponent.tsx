@@ -17,9 +17,14 @@ import { useIndexingPolicyStore } from "Explorer/Tabs/QueryTab/ResultsView";
 import { useDatabases } from "Explorer/useDatabases";
 import { Keys, t } from "Localization";
 import { isFabric, isFabricNative } from "Platform/Fabric/FabricUtil";
-import { isVectorSearchEnabled } from "Utils/CapabilityUtils";
+import { isCapabilityEnabled, isVectorSearchEnabled } from "Utils/CapabilityUtils";
 import { isRunningOnPublicCloud } from "Utils/CloudUtils";
 import { logConsoleError } from "Utils/NotificationConsoleUtils";
+import {
+  ContainerIngestionMode,
+  IngestionModeRequestedState,
+  requestContainerIngestionMode,
+} from "Utils/arm/containerIngestionMode";
 import * as React from "react";
 import DiscardIcon from "../../../../images/discard.svg";
 import SaveIcon from "../../../../images/save-cosmos.svg";
@@ -119,6 +124,9 @@ export interface SettingsComponentState {
   analyticalStorageTtlSecondsBaseline: number;
   changeFeedPolicy: ChangeFeedPolicyState;
   changeFeedPolicyBaseline: ChangeFeedPolicyState;
+  ingestionMode?: ContainerIngestionMode;
+  ingestionModeSelection?: IngestionModeRequestedState;
+  ingestionModeError?: { action: "load" | "save"; detail: string };
   isSubSettingsSaveable: boolean;
   isSubSettingsDiscardable: boolean;
   isThroughputBucketsSaveable: boolean;
@@ -189,6 +197,9 @@ export class SettingsComponent extends React.Component<SettingsComponentProps, S
   private isFullTextSearchEnabled: boolean;
   private totalThroughputUsed: number;
   private throughputBucketsEnabled: boolean;
+  private readonly ingestionModeVisible: boolean;
+  private ingestionModeLoad?: AbortController;
+  private hasEditedIngestionMode = false;
   public mongoDBCollectionResource: MongoDBCollectionResource;
   private unsubscribe: () => void;
   constructor(props: SettingsComponentProps) {
@@ -206,6 +217,10 @@ export class SettingsComponent extends React.Component<SettingsComponentProps, S
       this.isGlobalSecondaryIndexTarget = !!this.collection?.materializedViewDefinition();
       this.isVectorSearchEnabled = isVectorSearchEnabled() && !hasDatabaseSharedThroughput(this.collection);
       this.isFullTextSearchEnabled = userContext.apiType === "SQL";
+      this.ingestionModeVisible =
+        userContext.apiType === "SQL" &&
+        isCapabilityEnabled(Constants.CapabilityNames.EnableContainerLevelIngestionMode) &&
+        !hasDatabaseSharedThroughput(this.collection);
 
       this.changeFeedPolicyVisible = userContext.features.enableChangeFeedPolicy;
       this.throughputBucketsEnabled =
@@ -335,6 +350,9 @@ export class SettingsComponent extends React.Component<SettingsComponentProps, S
         (state) => state.indexingPolicies[this.collection?.id()],
       );
       this.refreshCollectionData();
+      if (this.ingestionModeVisible) {
+        void this.loadIngestionMode();
+      }
     }
 
     this.setBaseline();
@@ -343,6 +361,7 @@ export class SettingsComponent extends React.Component<SettingsComponentProps, S
     }
   }
   componentWillUnmount(): void {
+    this.ingestionModeLoad?.abort();
     if (this.unsubscribe) {
       this.unsubscribe();
     }
@@ -373,6 +392,38 @@ export class SettingsComponent extends React.Component<SettingsComponentProps, S
     this.setState({ indexTransformationProgress: currentProgress });
   };
 
+  private loadIngestionMode = async (): Promise<void> => {
+    const { signal } = (this.ingestionModeLoad = new AbortController());
+    try {
+      const ingestionMode = await requestContainerIngestionMode(
+        this.collection.databaseId,
+        this.collection.id(),
+        undefined,
+        signal,
+      );
+      if (!signal.aborted) {
+        this.setState({
+          ingestionMode,
+          ...(!this.hasEditedIngestionMode && { ingestionModeSelection: ingestionMode.requestedState }),
+        });
+      }
+    } catch (error) {
+      if (!signal.aborted) {
+        this.setState({ ingestionModeError: { action: "load", detail: getErrorMessage(error) } });
+      }
+    }
+  };
+
+  private isIngestionModeDirty = (): boolean =>
+    this.ingestionModeVisible && this.state.ingestionModeSelection !== this.state.ingestionMode?.requestedState;
+
+  private onIngestionModeChange = (ingestionModeSelection: IngestionModeRequestedState): void => {
+    if (!this.props.settingsTab.isExecuting()) {
+      this.hasEditedIngestionMode = true;
+      this.setState({ ingestionModeSelection, ingestionModeError: undefined });
+    }
+  };
+
   public isSaveSettingsButtonEnabled = (): boolean => {
     if (this.isOfferReplacePending() || this.props.settingsTab.isExecuting()) {
       return false;
@@ -393,6 +444,7 @@ export class SettingsComponent extends React.Component<SettingsComponentProps, S
     return (
       this.state.isScaleSaveable ||
       this.state.isSubSettingsSaveable ||
+      this.isIngestionModeDirty() ||
       this.state.isContainerPolicyDirty ||
       this.state.isIndexingPolicyDirty ||
       this.state.isConflictResolutionDirty ||
@@ -410,6 +462,7 @@ export class SettingsComponent extends React.Component<SettingsComponentProps, S
     return (
       this.state.isScaleDiscardable ||
       this.state.isSubSettingsDiscardable ||
+      this.isIngestionModeDirty() ||
       this.state.isContainerPolicyDirty ||
       this.state.isIndexingPolicyDirty ||
       this.state.isConflictResolutionDirty ||
@@ -507,6 +560,7 @@ export class SettingsComponent extends React.Component<SettingsComponentProps, S
     if (this.props.settingsTab.isExecuting()) {
       return;
     }
+    this.hasEditedIngestionMode = false;
     trace(Action.SettingsV2Discarded, ActionModifiers.Mark, {
       message: "Settings Discarded",
     });
@@ -530,6 +584,8 @@ export class SettingsComponent extends React.Component<SettingsComponentProps, S
       analyticalStorageTtlSelection: this.state.analyticalStorageTtlSelectionBaseline,
       analyticalStorageTtlSeconds: this.state.analyticalStorageTtlSecondsBaseline,
       changeFeedPolicy: this.state.changeFeedPolicyBaseline,
+      ingestionModeSelection: this.state.ingestionMode?.requestedState,
+      ingestionModeError: this.state.ingestionModeError?.action === "load" ? this.state.ingestionModeError : undefined,
       autoPilotThroughput: this.state.autoPilotThroughputBaseline,
       isAutoPilotSelected: this.state.wasAutopilotOriginallySet,
       isVectorEmbeddingPolicyValid: true,
@@ -1295,6 +1351,24 @@ export class SettingsComponent extends React.Component<SettingsComponentProps, S
     }
     this.setBaseline();
     this.setState({ wasAutopilotOriginallySet: this.state.isAutoPilotSelected });
+    if (this.isIngestionModeDirty()) {
+      try {
+        const ingestionMode = await requestContainerIngestionMode(
+          this.collection.databaseId,
+          this.collection.id(),
+          this.state.ingestionModeSelection,
+        );
+        this.hasEditedIngestionMode = false;
+        this.setState({
+          ingestionMode,
+          ingestionModeSelection: ingestionMode.requestedState,
+          ingestionModeError: undefined,
+        });
+      } catch (error) {
+        this.setState({ ingestionModeError: { action: "save", detail: getErrorMessage(error) } });
+        throw error;
+      }
+    }
     traceSuccess(
       Action.SettingsV2Updated,
       {
@@ -1372,6 +1446,19 @@ export class SettingsComponent extends React.Component<SettingsComponentProps, S
       changeFeedPolicy: this.state.changeFeedPolicy,
       changeFeedPolicyBaseline: this.state.changeFeedPolicyBaseline,
       onChangeFeedPolicyChange: this.onChangeFeedPolicyChange,
+      ...(this.ingestionModeVisible && {
+        ingestionMode: {
+          selection: this.state.ingestionModeSelection,
+          onChange: this.onIngestionModeChange,
+          isActive:
+            this.state.ingestionMode?.status?.toLowerCase() === "active" ||
+            Date.parse(this.state.ingestionMode?.activePeriodExpiresAt ?? "") > Date.now(),
+          status: this.state.ingestionMode?.status,
+          isPendingSave: this.isIngestionModeDirty(),
+          activePeriodExpiresAt: this.state.ingestionMode?.activePeriodExpiresAt,
+          error: this.state.ingestionModeError,
+        },
+      }),
       onSubSettingsSaveableChange: this.onSubSettingsSaveableChange,
       onSubSettingsDiscardableChange: this.onSubSettingsDiscardableChange,
     };

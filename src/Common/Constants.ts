@@ -75,6 +75,7 @@ export class CapabilityNames {
   public static readonly EnableNoSQLFullTextSearch: string = "EnableNoSQLFullTextSearch";
   public static readonly EnableDataMasking: string = "EnableDataMasking";
   public static readonly EnableDynamicDataMasking: string = "EnableDynamicDataMasking";
+  public static readonly EnableContainerLevelIngestionMode = "EnableContainerLevelIngestionMode";
   public static readonly EnableNoSQLFullTextSearchPreviewFeatures: string = "EnableNoSQLFullTextSearchPreviewFeatures";
   public static readonly EnableOnlineCopyFeature: string = "EnableOnlineContainerCopy";
 }

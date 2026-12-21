@@ -4,12 +4,17 @@ import {
   Label,
   Link,
   MessageBar,
+  MessageBarType,
   Stack,
   Text,
   TextField,
   TooltipHost,
   mergeStyleSets,
 } from "@fluentui/react";
+import { Radio, RadioGroup } from "@fluentui/react-components";
+import { CheckmarkCircleFilled } from "@fluentui/react-icons";
+import type { IngestionModeRequestedState } from "Utils/arm/containerIngestionMode";
+import i18n from "i18n";
 import * as React from "react";
 import * as ViewModels from "../../../../Contracts/ViewModels";
 import { Keys, t } from "Localization";
@@ -71,6 +76,15 @@ export interface SubSettingsComponentProps {
   changeFeedPolicy: ChangeFeedPolicyState;
   changeFeedPolicyBaseline: ChangeFeedPolicyState;
   onChangeFeedPolicyChange: (newChangeFeedPolicyState: ChangeFeedPolicyState) => void;
+  ingestionMode?: {
+    selection?: IngestionModeRequestedState;
+    onChange: (selection: IngestionModeRequestedState) => void;
+    isActive: boolean;
+    status?: string;
+    isPendingSave: boolean;
+    activePeriodExpiresAt?: string;
+    error?: { action: "load" | "save"; detail: string };
+  };
   onSubSettingsSaveableChange: (isSubSettingsSaveable: boolean) => void;
   onSubSettingsDiscardableChange: (isSubSettingsDiscardable: boolean) => void;
 }
@@ -449,6 +463,69 @@ export class SubSettingsComponent extends React.Component<SubSettingsComponentPr
     </Stack>
   );
 
+  private getIngestionModeSection = (): JSX.Element => {
+    const { selection, onChange, isActive, status, isPendingSave, activePeriodExpiresAt, error } =
+      this.props.ingestionMode;
+    const strings = Keys.controls.settings.ingestionMode;
+    const expiry = Date.parse(activePeriodExpiresAt ?? "");
+    const expiration =
+      selection === "Enable" && Number.isFinite(expiry)
+        ? new Intl.DateTimeFormat(i18n.resolvedLanguage, {
+            year: "numeric",
+            month: "long",
+            day: "numeric",
+            hour: "numeric",
+            minute: "2-digit",
+            timeZoneName: "short",
+          }).format(expiry)
+        : undefined;
+
+    return (
+      <Stack {...titleAndInputStackProps}>
+        <Text block className={classNames.hintText} styles={{ root: { fontWeight: 600 } }}>
+          {t(strings.title)}
+        </Text>
+        <Text block className={classNames.hintText}>
+          {t(strings.description)}
+          <br />
+          {t(strings.workload)}
+        </Text>
+        <RadioGroup
+          aria-label={t(strings.title)}
+          value={selection ?? ""}
+          disabled={!selection}
+          onChange={(_, { value }) => {
+            if (value === "Enable" || value === "Disable") {
+              onChange(value);
+            }
+          }}
+        >
+          <Radio value="Disable" label={t(Keys.controls.settings.subSettings.ttlOff)} />
+          <Radio value="Enable" label={t(Keys.controls.settings.subSettings.ttlOn)} />
+        </RadioGroup>
+        {selection === "Enable" && (
+          <Stack horizontal verticalAlign="center" tokens={{ childrenGap: 6 }} role="status">
+            {isActive && <CheckmarkCircleFilled aria-hidden style={{ color: "var(--colorPaletteGreenForeground1)" }} />}
+            <Text className={classNames.hintText}>
+              {isActive
+                ? expiration
+                  ? t(strings.activeUntil, { expiration })
+                  : t(strings.active)
+                : isPendingSave
+                ? t(strings.pendingSave)
+                : t(strings.notActive, { status: status || t(strings.unknownStatus) })}
+            </Text>
+          </Stack>
+        )}
+        {error && (
+          <MessageBar messageBarType={MessageBarType.error}>
+            {t(error.action === "load" ? strings.loadError : strings.saveError, { detail: error.detail })}
+          </MessageBar>
+        )}
+      </Stack>
+    );
+  };
+
   public render(): JSX.Element {
     return (
       <Stack {...subComponentStackProps}>
@@ -463,6 +540,8 @@ export class SubSettingsComponent extends React.Component<SubSettingsComponentPr
         {this.getPartitionKeyComponent()}
 
         {this.getUniqueKeyComponent()}
+
+        {this.props.ingestionMode && this.getIngestionModeSection()}
       </Stack>
     );
   }
