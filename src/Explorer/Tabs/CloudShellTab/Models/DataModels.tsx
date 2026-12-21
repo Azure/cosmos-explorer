@@ -43,6 +43,7 @@ export type UserSettingProperties = {
   userSubscription: string;
   sessionType: SessionType;
   vnetSettings: object;
+  storageProfile?: object | null;
 };
 
 export type ProvisionConsoleResponse = {

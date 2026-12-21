@@ -33,6 +33,7 @@ export class ARMError extends Error {
   }
 
   public code?: string | number;
+  public responseHeaders?: Record<string, string>;
 }
 
 interface ARMQueryParams {
@@ -51,9 +52,22 @@ interface Options {
   customHeaders?: Record<string, string>;
   signal?: AbortSignal;
   timeoutMs?: number;
+  // Names of response headers to copy onto ARMError.responseHeaders when the request fails.
+  exposeErrorResponseHeaders?: string[];
 }
 
 const DEFAULT_ARM_TIMEOUT_MS = 5000;
+
+const readResponseHeaders = (response: Response, names: string[]): Record<string, string> => {
+  const result: Record<string, string> = {};
+  for (const name of names) {
+    const value = response.headers?.get(name);
+    if (value !== null && value !== undefined) {
+      result[name] = value;
+    }
+  }
+  return result;
+};
 
 const isAbortError = (error: unknown): boolean => error instanceof Error && error.name === "AbortError";
 
@@ -68,6 +82,7 @@ export async function armRequestWithoutPolling<T>({
   customHeaders,
   signal,
   timeoutMs,
+  exposeErrorResponseHeaders,
 }: Options): Promise<{ result: T; operationStatusUrl: string }> {
   const url = new URL(path, host);
   url.searchParams.append("api-version", configContext.armAPIVersion || apiVersion);
@@ -111,6 +126,9 @@ export async function armRequestWithoutPolling<T>({
       throw new Error(await response.text());
     }
 
+    if (exposeErrorResponseHeaders?.length) {
+      error.responseHeaders = readResponseHeaders(response, exposeErrorResponseHeaders);
+    }
     throw error;
   }
 
@@ -131,6 +149,7 @@ export async function armRequest<T>({
   customHeaders,
   signal,
   timeoutMs,
+  exposeErrorResponseHeaders,
 }: Options): Promise<T> {
   const armRequestResult = await armRequestWithoutPolling<T>({
     host,
@@ -143,6 +162,7 @@ export async function armRequest<T>({
     customHeaders,
     signal,
     timeoutMs,
+    exposeErrorResponseHeaders,
   });
   const operationStatusUrl = armRequestResult.operationStatusUrl;
   if (operationStatusUrl) {
