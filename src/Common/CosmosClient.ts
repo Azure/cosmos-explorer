@@ -2,6 +2,7 @@ import * as Cosmos from "@azure/cosmos";
 import { getAuthorizationTokenUsingResourceTokens } from "Common/getAuthorizationTokenUsingResourceTokens";
 import { CosmosDbArtifactType } from "Contracts/FabricMessagesContract";
 import { AuthorizationToken } from "Contracts/FabricMessageTypes";
+import { Keys, t } from "Localization";
 import { checkDatabaseResourceTokensValidity, isFabricMirroredKey, isFabricNative } from "Platform/Fabric/FabricUtil";
 import { LocalStorageUtility, StorageKey } from "Shared/StorageUtility";
 import { useDataplaneRbacAuthorization } from "Utils/AuthorizationUtils";
@@ -105,6 +106,10 @@ export const tokenProvider = async (requestInfo: Cosmos.RequestInfo) => {
 
   if (userContext.resourceToken) {
     return userContext.resourceToken;
+  }
+
+  if (userContext.authType !== AuthType.EncryptedToken || !userContext.accessToken) {
+    throw new Error(t(Keys.common.missingAccountCredentials));
   }
 
   const result = await getTokenFromAuthService(verb, resourceType, resourceId);
