@@ -32,6 +32,7 @@ import { AdvancedComponent } from "Explorer/Panes/AddGlobalSecondaryIndexPanel/C
 import { AnalyticalStoreComponent } from "Explorer/Panes/AddGlobalSecondaryIndexPanel/Components/AnalyticalStoreComponent";
 import { FullTextSearchComponent } from "Explorer/Panes/AddGlobalSecondaryIndexPanel/Components/FullTextSearchComponent";
 import {
+  getGlobalSecondaryIndexPartitionKeyPaths,
   GlobalSecondaryIndexIdPartitionKeyPath,
   hasDuplicateIdPartitionKeyLevel,
   PartitionKeyComponent,
@@ -171,7 +172,11 @@ export const AddGlobalSecondaryIndexPanel = (props: AddGlobalSecondaryIndexPanel
       return false;
     }
 
-    if (hasDuplicateIdPartitionKeyLevel(partitionKey, subPartitionKeys)) {
+    if (
+      hasDuplicateIdPartitionKeyLevel(
+        getGlobalSecondaryIndexPartitionKeyPaths(partitionKey, subPartitionKeys, useHashV1),
+      )
+    ) {
       setErrorMessage(t(Keys.panes.addGlobalSecondaryIndex.partitionKeyDuplicateIdError));
       return false;
     }
@@ -211,17 +216,12 @@ export const AddGlobalSecondaryIndexPanel = (props: AddGlobalSecondaryIndexPanel
       definition: definition,
     };
 
-    const partitionKeyTrimmed: string = partitionKey.trim();
-
-    const partitionKeyVersion = useHashV1 ? undefined : 2;
-    const partitionKeyPaths: DataModels.PartitionKey = partitionKeyTrimmed
+    const partitionKeyPathList = getGlobalSecondaryIndexPartitionKeyPaths(partitionKey, subPartitionKeys, useHashV1);
+    const partitionKeyPaths: DataModels.PartitionKey = partitionKeyPathList[0]
       ? {
-          paths: [
-            partitionKeyTrimmed,
-            ...(userContext.apiType === "SQL" && subPartitionKeys.length > 0 ? subPartitionKeys : []),
-          ],
-          kind: userContext.apiType === "SQL" && subPartitionKeys.length > 0 ? "MultiHash" : "Hash",
-          version: partitionKeyVersion,
+          paths: partitionKeyPathList,
+          kind: partitionKeyPathList.length > 1 ? "MultiHash" : "Hash",
+          version: useHashV1 ? undefined : 2,
         }
       : undefined;
 
