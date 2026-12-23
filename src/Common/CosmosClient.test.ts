@@ -1,34 +1,68 @@
+import { HTTPMethod, ResourceType } from "@azure/cosmos";
 import { PortalBackendEndpoints } from "Common/Constants";
 import { CosmosDbArtifactType } from "Contracts/FabricMessagesContract";
 import { useDialog } from "Explorer/Controls/Dialog";
+import { Keys, t } from "Localization";
 import * as NotificationConsoleUtils from "Utils/NotificationConsoleUtils";
+import { AuthType } from "../AuthType";
 import { configContext, Platform, resetConfigContext, updateConfigContext } from "../ConfigContext";
 import { updateUserContext, userContext } from "../UserContext";
-import { endpoint, getTokenFromAuthService, isEndpointDiscoveryEnabled, requestPlugin } from "./CosmosClient";
+import {
+  endpoint,
+  getTokenFromAuthService,
+  isEndpointDiscoveryEnabled,
+  requestPlugin,
+  tokenProvider,
+} from "./CosmosClient";
 
-describe("getTokenFromAuthService", () => {
+describe("tokenProvider", () => {
+  const request = () =>
+    tokenProvider({
+      verb: HTTPMethod.get,
+      resourceType: ResourceType.database,
+      resourceId: "foo",
+      path: "/dbs/foo",
+      headers: {},
+    });
+  const { authType, accessToken } = userContext;
+  const originalFetch = window.fetch;
+
   beforeEach(() => {
     delete window.dataExplorer;
     resetConfigContext();
+    updateUserContext({ authType: AuthType.EncryptedToken, accessToken: "test-token" });
     window.fetch = jest.fn().mockImplementation(() => {
       return {
         ok: true,
         status: 200,
-        json: () => ({}),
+        json: () => ({ PrimaryReadWriteToken: "signed", XDate: new Date().toUTCString() }),
         headers: new Map(),
       };
     });
   });
 
   afterEach(() => {
+    updateUserContext({ authType, accessToken });
+    window.fetch = originalFetch;
     jest.restoreAllMocks();
+  });
+
+  it.each([
+    { authType: AuthType.AAD, accessToken: undefined },
+    { authType: AuthType.AAD, accessToken: "test-token" },
+    { authType: AuthType.EncryptedToken, accessToken: undefined },
+    { authType: AuthType.EncryptedToken, accessToken: "" },
+  ])("rejects invalid signing credentials without calling the backend (case %#)", async (context) => {
+    updateUserContext(context);
+    await expect(request()).rejects.toThrow(t(Keys.common.missingAccountCredentials));
+    expect(window.fetch).not.toHaveBeenCalled();
   });
 
   it("builds the correct URL in production", async () => {
     updateConfigContext({
       PORTAL_BACKEND_ENDPOINT: PortalBackendEndpoints.Prod,
     });
-    await getTokenFromAuthService("GET", "dbs", "foo");
+    await expect(request()).resolves.toBe("signed");
     expect(window.fetch).toHaveBeenCalledWith(
       `${configContext.PORTAL_BACKEND_ENDPOINT}/api/connectionstring/runtimeproxy/authorizationtokens`,
       expect.any(Object),
@@ -39,7 +73,7 @@ describe("getTokenFromAuthService", () => {
     updateConfigContext({
       PORTAL_BACKEND_ENDPOINT: PortalBackendEndpoints.Development,
     });
-    await getTokenFromAuthService("GET", "dbs", "foo");
+    await expect(request()).resolves.toBe("signed");
     expect(window.fetch).toHaveBeenCalledWith(
       `${configContext.PORTAL_BACKEND_ENDPOINT}/api/connectionstring/runtimeproxy/authorizationtokens`,
       expect.any(Object),
