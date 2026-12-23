@@ -2,6 +2,7 @@ import * as Cosmos from "@azure/cosmos";
 import { getAuthorizationTokenUsingResourceTokens } from "Common/getAuthorizationTokenUsingResourceTokens";
 import { CosmosDbArtifactType } from "Contracts/FabricMessagesContract";
 import { AuthorizationToken } from "Contracts/FabricMessageTypes";
+import { useDialog } from "Explorer/Controls/Dialog";
 import { Keys, t } from "Localization";
 import { checkDatabaseResourceTokensValidity, isFabricMirroredKey, isFabricNative } from "Platform/Fabric/FabricUtil";
 import { LocalStorageUtility, StorageKey } from "Shared/StorageUtility";
@@ -158,6 +159,22 @@ export async function getTokenFromAuthService(
         resourceId,
       }),
     });
+    if (response.status === 401) {
+      const accessSuggestion = useDataplaneRbacAuthorization(userContext)
+        ? t("authorizationTokenError.entraIdSuggestion")
+        : t("authorizationTokenError.accountKeySuggestion");
+      const errorMessage = `${t("authorizationTokenError.message")} ${accessSuggestion}`;
+      useDialog.getState().showOkModalDialog(t("authorizationTokenError.title"), errorMessage);
+      throw new Error(errorMessage);
+    }
+    if (!response.ok) {
+      throw new Error(
+        t("authorizationTokenError.requestFailed", {
+          status: response.status,
+          statusText: response.statusText,
+        }),
+      );
+    }
     const result: AuthorizationToken = await response.json();
     return result;
   } catch (error) {

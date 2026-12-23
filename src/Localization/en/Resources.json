@@ -39,6 +39,13 @@
     "off": "Off",
     "preview": "Preview"
   },
+  "authorizationTokenError": {
+    "title": "Unable to access your Azure Cosmos DB account",
+    "message": "The authorization request was rejected. Refresh the Azure portal page and try again. If the problem continues, sign out and sign back in.",
+    "entraIdSuggestion": "For Microsoft Entra ID authentication, make sure your user or group has a Cosmos DB data-plane RBAC role assigned at the account, database, or container scope.",
+    "accountKeySuggestion": "For key-based authentication, make sure local authentication is enabled on the account and your Azure role includes the Microsoft.DocumentDB/databaseAccounts/listKeys/action permission.",
+    "requestFailed": "The authorization request failed with status {{status}} {{statusText}}."
+  },
   "resourceTree": {
     "sortAscending": "Sort databases in ascending order",
     "sortDescending": "Sort databases in descending order"
