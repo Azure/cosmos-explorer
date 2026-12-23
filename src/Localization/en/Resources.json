@@ -812,6 +812,9 @@
       "projectionQueryTooltip": "Learn more about defining global secondary indexes.",
       "partitionKeyInfo": "Use hierarchical partition keys for global secondary indexes, with /id as the final level.",
       "partitionKeyPlaceholderThird": "third partition key e.g., /id",
+      "partitionKeyIdLevelAriaLabel": "Last partition key level, /id (not editable)",
+      "partitionKeyIdLevelTitle": "/id is always the last level of a hierarchical partition key for global secondary indexes.",
+      "partitionKeyDuplicateIdError": "/id is already added as the last partition key level. Use a different path for the other levels.",
       "disabledTitle": "A global secondary index is already being created. Please wait for it to complete before creating another one."
     },
     "stringInput": {

@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { Capability, DatabaseAccount } from "Contracts/DataModels";
 import { shallow, ShallowWrapper } from "enzyme";
 import Explorer from "Explorer/Explorer";
@@ -8,6 +8,7 @@ import {
   AddGlobalSecondaryIndexPanel,
   AddGlobalSecondaryIndexPanelProps,
 } from "Explorer/Panes/AddGlobalSecondaryIndexPanel/AddGlobalSecondaryIndexPanel";
+import { hasDuplicateIdPartitionKeyLevel } from "Explorer/Panes/AddGlobalSecondaryIndexPanel/Components/PartitionKeyComponent";
 import React, { Component } from "react";
 import { updateUserContext, userContext } from "UserContext";
 
@@ -31,11 +32,24 @@ describe("AddGlobalSecondaryIndexPanel", () => {
     expect(form).toBeDefined();
   });
 
-  it("shows partition key guidance and preserves hierarchical key editing", async () => {
-    jest.spyOn(AddCollectionPanelUtility, "scrollToSection").mockImplementation(() => undefined);
-    try {
-      render(<AddGlobalSecondaryIndexPanel {...props} />);
+  describe("partition key", () => {
+    const idLevelName = "Last partition key level, /id (not editable)";
+    const getFirstKey = () => screen.getByPlaceholderText("Required - first partition key e.g., /TenantId");
+    const getSecondKey = () => screen.getByPlaceholderText("second partition key e.g., /UserId");
+    const queryIdLevel = () => screen.queryByRole("textbox", { name: idLevelName });
+    const getAddButton = () => screen.getByRole("button", { name: "Add hierarchical partition key" });
+    const getDeleteButton = (input: HTMLElement) => within(input.parentElement).getByRole("button");
 
+    beforeEach(() => {
+      jest.spyOn(AddCollectionPanelUtility, "scrollToSection").mockImplementation(() => undefined);
+      render(<AddGlobalSecondaryIndexPanel {...props} />);
+    });
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it("shows guidance and defaults to a single editable /id key", async () => {
       expect(
         await screen.findByText(
           "Use hierarchical partition keys for global secondary indexes, with /id as the final level.",
@@ -45,21 +59,63 @@ describe("AddGlobalSecondaryIndexPanel", () => {
         "href",
         "https://aka.ms/cosmos-db-gsi-best-practices",
       );
-      const firstKey = screen.getByPlaceholderText("Required - first partition key e.g., /TenantId");
-      fireEvent.change(firstKey, { target: { value: "/TenantId" } });
-      fireEvent.click(screen.getByRole("button", { name: "Add hierarchical partition key" }));
-      const secondKey = screen.getByPlaceholderText("second partition key e.g., /UserId");
-      fireEvent.change(secondKey, { target: { value: "/UserId" } });
-      fireEvent.click(screen.getByRole("button", { name: "Add hierarchical partition key" }));
-      const lastKey = screen.getByPlaceholderText("third partition key e.g., /id");
-      fireEvent.change(lastKey, { target: { value: "/id" } });
+      expect(getFirstKey()).toHaveValue("/id");
+      expect(getFirstKey()).toBeEnabled();
+      expect(getDeleteButton(getFirstKey())).toBeEnabled();
+      expect(queryIdLevel()).not.toBeInTheDocument();
+    });
 
-      expect(firstKey).toHaveValue("/TenantId");
-      expect(secondKey).toHaveValue("/UserId");
-      expect(lastKey).toHaveValue("/id");
-    } finally {
-      jest.restoreAllMocks();
-    }
+    it("adds a locked /id last level when the first key is edited and removes it when /id is restored", () => {
+      fireEvent.change(getFirstKey(), { target: { value: "/TenantId" } });
+
+      const idLevel = queryIdLevel();
+      expect(getFirstKey()).toHaveValue("/TenantId");
+      expect(idLevel).toHaveValue("/id");
+      expect(idLevel).toBeDisabled();
+      expect(within(idLevel.parentElement).queryByRole("button")).not.toBeInTheDocument();
+
+      fireEvent.change(getFirstKey(), { target: { value: "/id" } });
+      expect(queryIdLevel()).not.toBeInTheDocument();
+    });
+
+    it("adds a locked /id last level when the first key is deleted", () => {
+      fireEvent.click(getDeleteButton(getFirstKey()));
+
+      expect(getFirstKey()).toHaveValue("");
+      expect(getFirstKey()).toBeRequired();
+      expect(queryIdLevel()).toHaveValue("/id");
+    });
+
+    it("inserts hierarchy levels above /id and reverts to a single /id key when user levels are removed", () => {
+      fireEvent.click(getAddButton());
+      expect(getFirstKey()).toHaveValue("");
+      expect(queryIdLevel()).toHaveValue("/id");
+
+      fireEvent.change(getFirstKey(), { target: { value: "/TenantId" } });
+      fireEvent.click(getAddButton());
+      fireEvent.change(getSecondKey(), { target: { value: "/UserId" } });
+      expect(getSecondKey().compareDocumentPosition(queryIdLevel()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(getAddButton()).toBeDisabled();
+
+      fireEvent.click(getDeleteButton(getFirstKey()));
+      expect(getFirstKey()).toHaveValue("/UserId");
+      expect(screen.queryByPlaceholderText("second partition key e.g., /UserId")).not.toBeInTheDocument();
+      expect(queryIdLevel()).toHaveValue("/id");
+
+      fireEvent.click(getDeleteButton(getFirstKey()));
+      expect(getFirstKey()).toHaveValue("/id");
+      expect(queryIdLevel()).not.toBeInTheDocument();
+    });
+  });
+
+  it.each([
+    { partitionKey: "/id", subPartitionKeys: [], expected: false },
+    { partitionKey: "/TenantId", subPartitionKeys: ["/id"], expected: false },
+    { partitionKey: "/TenantId", subPartitionKeys: ["/UserId", "/id"], expected: false },
+    { partitionKey: " /id ", subPartitionKeys: ["/UserId", "/id"], expected: true },
+    { partitionKey: "/TenantId", subPartitionKeys: ["/id", "/id"], expected: true },
+  ])("detects a duplicate /id hierarchy level: %j", ({ partitionKey, subPartitionKeys, expected }) => {
+    expect(hasDuplicateIdPartitionKeyLevel(partitionKey, subPartitionKeys)).toBe(expected);
   });
 
   describe("analytical store visibility", () => {

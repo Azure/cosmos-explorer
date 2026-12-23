@@ -20,7 +20,6 @@ import Explorer from "Explorer/Explorer";
 import {
   AllPropertiesIndexed,
   FullTextPolicyDefault,
-  getPartitionKey,
   isSynapseLinkEnabled,
   scrollToSection,
   shouldShowAnalyticalStoreOptions,
@@ -32,7 +31,11 @@ import {
 import { AdvancedComponent } from "Explorer/Panes/AddGlobalSecondaryIndexPanel/Components/AdvancedComponent";
 import { AnalyticalStoreComponent } from "Explorer/Panes/AddGlobalSecondaryIndexPanel/Components/AnalyticalStoreComponent";
 import { FullTextSearchComponent } from "Explorer/Panes/AddGlobalSecondaryIndexPanel/Components/FullTextSearchComponent";
-import { PartitionKeyComponent } from "Explorer/Panes/AddGlobalSecondaryIndexPanel/Components/PartitionKeyComponent";
+import {
+  GlobalSecondaryIndexIdPartitionKeyPath,
+  hasDuplicateIdPartitionKeyLevel,
+  PartitionKeyComponent,
+} from "Explorer/Panes/AddGlobalSecondaryIndexPanel/Components/PartitionKeyComponent";
 import { ThroughputComponent } from "Explorer/Panes/AddGlobalSecondaryIndexPanel/Components/ThroughputComponent";
 import { VectorSearchComponent } from "Explorer/Panes/AddGlobalSecondaryIndexPanel/Components/VectorSearchComponent";
 import { PanelFooterComponent } from "Explorer/Panes/PanelFooterComponent";
@@ -60,7 +63,7 @@ export const AddGlobalSecondaryIndexPanel = (props: AddGlobalSecondaryIndexPanel
   const [selectedSourceContainer, setSelectedSourceContainer] = useState<Collection>(sourceContainer);
   const [globalSecondaryIndexId, setGlobalSecondaryIndexId] = useState<string>();
   const [definition, setDefinition] = useState<string>();
-  const [partitionKey, setPartitionKey] = useState<string>(getPartitionKey());
+  const [partitionKey, setPartitionKey] = useState<string>(GlobalSecondaryIndexIdPartitionKeyPath);
   const [subPartitionKeys, setSubPartitionKeys] = useState<string[]>([]);
   const [useHashV1, setUseHashV1] = useState<boolean>();
   const [enableDedicatedThroughput, setEnabledDedicatedThroughput] = useState<boolean>();
@@ -165,6 +168,11 @@ export const AddGlobalSecondaryIndexPanel = (props: AddGlobalSecondaryIndexPanel
   const validateInputs = (): boolean => {
     if (!selectedSourceContainer) {
       setErrorMessage("Please select a source container");
+      return false;
+    }
+
+    if (hasDuplicateIdPartitionKeyLevel(partitionKey, subPartitionKeys)) {
+      setErrorMessage(t(Keys.panes.addGlobalSecondaryIndex.partitionKeyDuplicateIdError));
       return false;
     }
 
