@@ -35,7 +35,6 @@ import { CassandraAPIDataClient, CassandraTableKey, CassandraTableKeys } from ".
 import ConflictsTab from "../Tabs/ConflictsTab";
 import GraphTab from "../Tabs/GraphTab";
 import { NewMongoQueryTab } from "../Tabs/MongoQueryTab/MongoQueryTab";
-import { NewMongoShellTab } from "../Tabs/MongoShellTab/MongoShellTab";
 import { NewQueryTab } from "../Tabs/QueryTab/QueryTab";
 import QueryTablesTab from "../Tabs/QueryTablesTab";
 import { CollectionSettingsTabV2 } from "../Tabs/SettingsTabV2";
@@ -708,31 +707,6 @@ export default class Collection implements ViewModels.Collection {
     });
 
     useTabs.getState().activateNewTab(graphTab);
-  }
-
-  public onNewMongoShellClick() {
-    const mongoShellTabs = useTabs.getState().getTabs(ViewModels.CollectionTabKind.MongoShell) as NewMongoShellTab[];
-
-    let index = 1;
-    if (mongoShellTabs.length > 0) {
-      index = mongoShellTabs[mongoShellTabs.length - 1].index + 1;
-    }
-
-    const mongoShellTab: NewMongoShellTab = new NewMongoShellTab(
-      {
-        tabKind: ViewModels.CollectionTabKind.MongoShell,
-        title: "Shell " + index,
-        tabPath: "",
-        collection: this,
-        node: this,
-        index: index,
-      },
-      {
-        container: this.container,
-      },
-    );
-
-    useTabs.getState().activateNewTab(mongoShellTab);
   }
 
   public onNewStoredProcedureClick(source: ViewModels.Collection, event: MouseEvent) {

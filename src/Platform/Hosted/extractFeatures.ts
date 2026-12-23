@@ -10,6 +10,7 @@ export type Features = {
   readonly enableRightPanelV2: boolean;
   readonly enableSchema: boolean;
   readonly enableSDKoperations: boolean;
+  readonly enableStopwordCustomization: boolean;
   readonly enableSpark: boolean;
   readonly enableTtl: boolean;
   readonly executeSproc: boolean;
@@ -76,6 +77,7 @@ export function extractFeatures(given = new URLSearchParams(window.location.sear
     enableRightPanelV2: "true" === get("enablerightpanelv2"),
     enableSchema: "true" === get("enableschema"),
     enableSDKoperations: "true" === get("enablesdkoperations"),
+    enableStopwordCustomization: "true" === get("enablestopwordcustomization"),
     enableSpark: "true" === get("enablespark"),
     enableTtl: "true" === get("enablettl"),
     enableKoResourceTree: "true" === get("enablekoresourcetree"),

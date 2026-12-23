@@ -156,7 +156,6 @@ export class MongoProxyApi {
   public static readonly UpdateDocument: string = "UpdateDocument";
   public static readonly DeleteDocument: string = "DeleteDocument";
   public static readonly CreateCollectionWithProxy: string = "CreateCollectionWithProxy";
-  public static readonly LegacyMongoShell: string = "LegacyMongoShell";
   public static readonly BulkDelete: string = "BulkDelete";
 }
 

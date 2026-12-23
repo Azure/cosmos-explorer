@@ -169,6 +169,11 @@ See the [Playwright docs](https://playwright.dev/docs/running-tests) for more in
 
 ### Full-text stopword CI coverage
 
+Stopword customization is hidden unless the `enableStopwordCustomization` feature
+flag is on (`?feature.enableStopwordCustomization=true`; off by default). The
+`Full-text stopwords` suite opens Data Explorer with that flag, so it exercises
+the customization UI that is otherwise hidden.
+
 The `Full-text stopwords` suite in `sql\container.spec.ts` runs in the normal
 Playwright CI shards and browser projects without opt-in variables or mocked ARM
 responses. It uses the existing SQL test-account configuration and requires
@@ -202,7 +207,7 @@ subscription/resource group configured by the `E2ETESTS_*` secrets. Their owner
 must enable and verify the capability before running this suite, preserving all
 existing capabilities. Do not redeploy the generic template over those accounts
 to enable a single capability. The suite checks the actual account metadata, not
-a feature flag or mocked response.
+a mocked response.
 
 Run it with:
 
@@ -219,7 +224,8 @@ with preserved read-only or indexed analysis.
 
 For manual browser acceptance, use an approved provisioned-throughput NoSQL test
 account with `EnableNoSQLFullTextSearch` and
-`EnableNoSQLFullTextSearchPreviewFeatures`. Create only uniquely named test containers
+`EnableNoSQLFullTextSearchPreviewFeatures`, and add
+`?feature.enableStopwordCustomization=true` to the Data Explorer URL. Create only uniquely named test containers
 and remove them afterward. Do not change account capabilities, network access, or
 permissions as part of the test.
 

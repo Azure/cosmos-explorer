@@ -13,6 +13,14 @@ describe("extractFeatures", () => {
     },
   );
 
+  it("hides stopword customization by default and enables it only with the feature flag", () => {
+    expect(extractFeatures(new URLSearchParams()).enableStopwordCustomization).toBe(false);
+    expect(
+      extractFeatures(new URLSearchParams({ "feature.enableStopwordCustomization": "true" }))
+        .enableStopwordCustomization,
+    ).toBe(true);
+  });
+
   it("correctly detects feature flags in a case insensitive manner", () => {
     const url = "https://localhost:10001/12345/notebook";
     const token = "super secret";

@@ -29,6 +29,7 @@ describe("AuthorizationUtils", () => {
         enableRightPanelV2: false,
         enableSchema: false,
         enableSDKoperations: false,
+        enableStopwordCustomization: false,
         enableSpark: false,
         enableTtl: false,
         executeSproc: false,

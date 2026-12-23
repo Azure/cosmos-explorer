@@ -13,7 +13,7 @@ import { updateCollection } from "../../../Common/dataAccess/updateCollection";
 import { updateOffer } from "../../../Common/dataAccess/updateOffer";
 import * as DataModels from "../../../Contracts/DataModels";
 import * as ViewModels from "../../../Contracts/ViewModels";
-import { updateUserContext } from "../../../UserContext";
+import { updateUserContext, userContext } from "../../../UserContext";
 import Explorer from "../../Explorer";
 import { CollectionSettingsTabV2 } from "../../Tabs/SettingsTabV2";
 import { SettingsComponent, SettingsComponentProps, SettingsComponentState } from "./SettingsComponent";
@@ -83,7 +83,7 @@ describe("Settings full-text save lifecycle", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockRenderRealContainerPolicy = false;
-    updateUserContext({ apiType: "SQL" });
+    updateUserContext({ apiType: "SQL", features: { ...userContext.features, enableStopwordCustomization: true } });
   });
 
   afterEach(() => {
