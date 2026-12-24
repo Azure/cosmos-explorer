@@ -21,32 +21,15 @@ import React from "react";
 
 export const GlobalSecondaryIndexIdPartitionKeyPath = "/id";
 
-// The locked /id level counts toward the hierarchical partition key limit.
-const maxUserSubPartitionKeys = Constants.BackendDefaults.maxNumMultiHashPartition - 1;
-
 const isIdPartitionKeyPath = (path: string | undefined): boolean =>
   path?.trim() === GlobalSecondaryIndexIdPartitionKeyPath;
 
-// Derived from state so the locked /id level can't drift out of sync (e.g. when toggling the legacy hash option).
-export const shouldShowIdPartitionKeyLevel = (
+// In hierarchical mode, the last sub-partition key is the locked /id level.
+export const hasDuplicateIdPartitionKeyLevel = (
   partitionKey: string | undefined,
   subPartitionKeys: string[],
-  useHashV1: boolean,
-): boolean => !useHashV1 && (subPartitionKeys.length > 0 || !isIdPartitionKeyPath(partitionKey));
-
-export const getGlobalSecondaryIndexPartitionKeyPaths = (
-  partitionKey: string | undefined,
-  subPartitionKeys: string[],
-  useHashV1: boolean,
-): string[] => {
-  const userPartitionKeyPaths = [partitionKey?.trim() ?? "", ...subPartitionKeys.map((path) => path.trim())];
-  return shouldShowIdPartitionKeyLevel(partitionKey, subPartitionKeys, useHashV1)
-    ? [...userPartitionKeyPaths, GlobalSecondaryIndexIdPartitionKeyPath]
-    : userPartitionKeyPaths;
-};
-
-export const hasDuplicateIdPartitionKeyLevel = (partitionKeyPaths: string[]): boolean =>
-  partitionKeyPaths.filter(isIdPartitionKeyPath).length > 1;
+): boolean =>
+  subPartitionKeys.length > 0 && [partitionKey, ...subPartitionKeys.slice(0, -1)].some(isIdPartitionKeyPath);
 
 export interface PartitionKeyComponentProps {
   partitionKey?: string;
@@ -58,15 +41,26 @@ export interface PartitionKeyComponentProps {
 
 export const PartitionKeyComponent = (props: PartitionKeyComponentProps): JSX.Element => {
   const { partitionKey, setPartitionKey, subPartitionKeys, setSubPartitionKeys, useHashV1 } = props;
-  const showIdPartitionKeyLevel = shouldShowIdPartitionKeyLevel(partitionKey, subPartitionKeys, useHashV1);
-  const deleteLevelLabel = t("panes.addGlobalSecondaryIndex.partitionKeyDeleteLevelAriaLabel");
+
+  const isHierarchical = subPartitionKeys.length > 0;
+  const userSubPartitionKeys = subPartitionKeys.slice(0, -1);
+
+  // Once the first key is no longer /id, /id becomes the locked last hierarchical level.
+  const syncIdPartitionKeyLevel = (firstPartitionKey: string): void => {
+    if (useHashV1) {
+      return;
+    }
+    if (!isHierarchical && !isIdPartitionKeyPath(firstPartitionKey)) {
+      setSubPartitionKeys([GlobalSecondaryIndexIdPartitionKeyPath]);
+    } else if (isHierarchical && userSubPartitionKeys.length === 0 && isIdPartitionKeyPath(firstPartitionKey)) {
+      setSubPartitionKeys([]);
+    }
+  };
 
   const partitionKeyValueOnChange = (value: string): void => {
-    if (!partitionKey && !value.startsWith("/")) {
-      setPartitionKey("/" + value);
-    } else {
-      setPartitionKey(value);
-    }
+    const updatedPartitionKey = !partitionKey && !value.startsWith("/") ? "/" + value : value;
+    setPartitionKey(updatedPartitionKey);
+    syncIdPartitionKeyLevel(updatedPartitionKey);
   };
 
   const subPartitionKeysValueOnChange = (value: string, index: number): void => {
@@ -80,21 +74,26 @@ export const PartitionKeyComponent = (props: PartitionKeyComponentProps): JSX.El
   };
 
   const addHierarchicalPartitionKey = (): void => {
-    if (!showIdPartitionKeyLevel) {
-      setPartitionKey("");
-    } else {
-      setSubPartitionKeys([...subPartitionKeys, ""]);
+    if (!isHierarchical) {
+      if (isIdPartitionKeyPath(partitionKey)) {
+        setPartitionKey("");
+      }
+      setSubPartitionKeys([GlobalSecondaryIndexIdPartitionKeyPath]);
+      return;
     }
+    setSubPartitionKeys([...userSubPartitionKeys, "", GlobalSecondaryIndexIdPartitionKeyPath]);
   };
 
   const deleteFirstPartitionKey = (): void => {
-    if (!showIdPartitionKeyLevel) {
+    if (!isHierarchical) {
       setPartitionKey("");
-    } else if (subPartitionKeys.length === 0) {
+      syncIdPartitionKeyLevel("");
+    } else if (userSubPartitionKeys.length === 0) {
       setPartitionKey(GlobalSecondaryIndexIdPartitionKeyPath);
+      setSubPartitionKeys([]);
     } else {
-      setPartitionKey(subPartitionKeys[0]);
-      setSubPartitionKeys(subPartitionKeys.slice(1));
+      setPartitionKey(userSubPartitionKeys[0]);
+      setSubPartitionKeys([...userSubPartitionKeys.slice(1), GlobalSecondaryIndexIdPartitionKeyPath]);
     }
   };
 
@@ -151,15 +150,9 @@ export const PartitionKeyComponent = (props: PartitionKeyComponentProps): JSX.El
             partitionKeyValueOnChange(event.target.value);
           }}
         />
-        <IconButton
-          iconProps={{ iconName: "Delete" }}
-          ariaLabel={deleteLevelLabel}
-          title={deleteLevelLabel}
-          style={{ height: 27 }}
-          onClick={deleteFirstPartitionKey}
-        />
+        <IconButton iconProps={{ iconName: "Delete" }} style={{ height: 27 }} onClick={deleteFirstPartitionKey} />
       </Stack>
-      {subPartitionKeys.map((subPartitionKey: string, subPartitionKeyIndex: number) => {
+      {userSubPartitionKeys.map((subPartitionKey: string, subPartitionKeyIndex: number) => {
         return (
           <Stack style={{ marginBottom: 8 }} key={`uniqueKey${subPartitionKeyIndex}`} horizontal>
             {hierarchyLevelIndent}
@@ -173,7 +166,11 @@ export const PartitionKeyComponent = (props: PartitionKeyComponentProps): JSX.El
               tabIndex={subPartitionKeyIndex > 0 ? 1 : 0}
               className="panelTextField"
               autoComplete="off"
-              placeholder={getPartitionKeyPlaceHolder(subPartitionKeyIndex)}
+              placeholder={
+                subPartitionKeyIndex === 1
+                  ? t("panes.addGlobalSecondaryIndex.partitionKeyPlaceholderThird")
+                  : getPartitionKeyPlaceHolder(subPartitionKeyIndex)
+              }
               aria-label={getPartitionKeyName()}
               pattern={".*"}
               title={""}
@@ -184,8 +181,6 @@ export const PartitionKeyComponent = (props: PartitionKeyComponentProps): JSX.El
             />
             <IconButton
               iconProps={{ iconName: "Delete" }}
-              ariaLabel={deleteLevelLabel}
-              title={deleteLevelLabel}
               style={{ height: 27 }}
               onClick={() => {
                 const updatedSubPartitionKeys = subPartitionKeys.filter(
@@ -197,7 +192,7 @@ export const PartitionKeyComponent = (props: PartitionKeyComponentProps): JSX.El
           </Stack>
         );
       })}
-      {showIdPartitionKeyLevel && (
+      {isHierarchical && (
         <Stack style={{ marginBottom: 8 }} horizontal>
           {hierarchyLevelIndent}
           <input
@@ -208,9 +203,8 @@ export const PartitionKeyComponent = (props: PartitionKeyComponentProps): JSX.El
             aria-label={t("panes.addGlobalSecondaryIndex.partitionKeyIdLevelAriaLabel")}
             title={t("panes.addGlobalSecondaryIndex.partitionKeyIdLevelTitle")}
             value={GlobalSecondaryIndexIdPartitionKeyPath}
-            style={{ color: "var(--colorNeutralForegroundDisabled)", cursor: "default" }}
             readOnly
-            aria-readonly
+            disabled
           />
         </Stack>
       )}
@@ -218,12 +212,12 @@ export const PartitionKeyComponent = (props: PartitionKeyComponentProps): JSX.El
         <DefaultButton
           styles={{ root: { padding: 0, width: 200, height: 30 }, label: { fontSize: 12 } }}
           hidden={useHashV1}
-          disabled={subPartitionKeys.length >= maxUserSubPartitionKeys}
+          disabled={subPartitionKeys.length >= Constants.BackendDefaults.maxNumMultiHashPartition}
           onClick={addHierarchicalPartitionKey}
         >
           Add hierarchical partition key
         </DefaultButton>
-        {showIdPartitionKeyLevel && (
+        {subPartitionKeys.length > 0 && (
           <Text variant="small" style={{ color: "var(--colorNeutralForeground1)" }}>
             <Icon iconName="InfoSolid" className="removeIcon" tabIndex={0} /> This feature allows you to partition your
             data with up to three levels of keys for better data distribution. Requires .NET V3, Java V4 SDK, or preview
