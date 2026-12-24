@@ -20,6 +20,7 @@ import Explorer from "Explorer/Explorer";
 import {
   AllPropertiesIndexed,
   FullTextPolicyDefault,
+  getPartitionKey,
   isSynapseLinkEnabled,
   scrollToSection,
   shouldShowAnalyticalStoreOptions,
@@ -32,6 +33,7 @@ import { AdvancedComponent } from "Explorer/Panes/AddGlobalSecondaryIndexPanel/C
 import { AnalyticalStoreComponent } from "Explorer/Panes/AddGlobalSecondaryIndexPanel/Components/AnalyticalStoreComponent";
 import { FullTextSearchComponent } from "Explorer/Panes/AddGlobalSecondaryIndexPanel/Components/FullTextSearchComponent";
 import {
+  getGlobalSecondaryIndexPartitionKeyPaths,
   GlobalSecondaryIndexIdPartitionKeyPath,
   hasDuplicateIdPartitionKeyLevel,
   PartitionKeyComponent,
@@ -63,7 +65,10 @@ export const AddGlobalSecondaryIndexPanel = (props: AddGlobalSecondaryIndexPanel
   const [selectedSourceContainer, setSelectedSourceContainer] = useState<Collection>(sourceContainer);
   const [globalSecondaryIndexId, setGlobalSecondaryIndexId] = useState<string>();
   const [definition, setDefinition] = useState<string>();
-  const [partitionKey, setPartitionKey] = useState<string>(GlobalSecondaryIndexIdPartitionKeyPath);
+  const [partitionKey, setPartitionKey] = useState<string>(() => {
+    const defaultPartitionKey = getPartitionKey();
+    return defaultPartitionKey === GlobalSecondaryIndexIdPartitionKeyPath ? "" : defaultPartitionKey;
+  });
   const [subPartitionKeys, setSubPartitionKeys] = useState<string[]>([]);
   const [useHashV1, setUseHashV1] = useState<boolean>();
   const [enableDedicatedThroughput, setEnabledDedicatedThroughput] = useState<boolean>();
@@ -171,7 +176,11 @@ export const AddGlobalSecondaryIndexPanel = (props: AddGlobalSecondaryIndexPanel
       return false;
     }
 
-    if (hasDuplicateIdPartitionKeyLevel(partitionKey, subPartitionKeys)) {
+    if (
+      hasDuplicateIdPartitionKeyLevel(
+        getGlobalSecondaryIndexPartitionKeyPaths(partitionKey, subPartitionKeys, useHashV1),
+      )
+    ) {
       setErrorMessage(t(Keys.panes.addGlobalSecondaryIndex.partitionKeyDuplicateIdError));
       return false;
     }
@@ -211,17 +220,12 @@ export const AddGlobalSecondaryIndexPanel = (props: AddGlobalSecondaryIndexPanel
       definition: definition,
     };
 
-    const partitionKeyTrimmed: string = partitionKey.trim();
-
-    const partitionKeyVersion = useHashV1 ? undefined : 2;
-    const partitionKeyPaths: DataModels.PartitionKey = partitionKeyTrimmed
+    const partitionKeyPathList = getGlobalSecondaryIndexPartitionKeyPaths(partitionKey, subPartitionKeys, useHashV1);
+    const partitionKeyPaths: DataModels.PartitionKey = partitionKeyPathList[0]
       ? {
-          paths: [
-            partitionKeyTrimmed,
-            ...(userContext.apiType === "SQL" && subPartitionKeys.length > 0 ? subPartitionKeys : []),
-          ],
-          kind: userContext.apiType === "SQL" && subPartitionKeys.length > 0 ? "MultiHash" : "Hash",
-          version: partitionKeyVersion,
+          paths: partitionKeyPathList,
+          kind: partitionKeyPathList.length > 1 ? "MultiHash" : "Hash",
+          version: useHashV1 ? undefined : 2,
         }
       : undefined;
 
@@ -399,7 +403,7 @@ export const AddGlobalSecondaryIndexPanel = (props: AddGlobalSecondaryIndexPanel
               {...{ fullTextPolicy, setFullTextPolicy, setFullTextIndexes, setFullTextPolicyValidated }}
             />
           )}
-          <AdvancedComponent {...{ useHashV1, setUseHashV1, setSubPartitionKeys }} />
+          <AdvancedComponent {...{ useHashV1, setUseHashV1 }} />
         </Stack>
       </div>
       <PanelFooterComponent buttonLabel={t(Keys.common.ok)} isButtonDisabled={isThroughputCapExceeded} />
