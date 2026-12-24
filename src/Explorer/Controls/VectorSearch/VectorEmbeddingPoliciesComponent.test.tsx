@@ -89,6 +89,162 @@ describe("AddVectorEmbeddingPolicyForm", () => {
   });
 });
 
+describe("VectorEmbeddingPoliciesComponent - quantizer behavior", () => {
+  const embeddings: VectorEmbedding[] = [
+    { path: "/vector", dataType: "float32", distanceFunction: "cosine", dimensions: 128 },
+  ];
+
+  test.each(["diskANN", "quantizedFlat"] as const)(
+    "defaults an unspecified quantizer to Spherical when loading %s",
+    (indexType) => {
+      const onChange = jest.fn();
+      const view = render(
+        <VectorEmbeddingPoliciesComponent
+          vectorEmbeddingsBaseline={[]}
+          vectorEmbeddings={embeddings}
+          vectorIndexes={[{ path: "/vector", type: indexType }]}
+          onVectorEmbeddingChange={onChange}
+        />,
+      );
+
+      expect(screen.getByText("Spherical")).toBeInTheDocument();
+      const quantizer = view.container.querySelector("#vector-policy-quantizerType-1");
+      const byteSize = view.container.querySelector("#vector-policy-quantizationByteSize-1");
+      expect(quantizer.compareDocumentPosition(byteSize) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+      expect(onChange).toHaveBeenLastCalledWith(
+        embeddings,
+        [expect.objectContaining({ type: indexType, quantizerType: "spherical" })],
+        true,
+      );
+    },
+  );
+
+  test.each(["diskANN", "quantizedFlat"] as const)(
+    "defaults the quantizer to Spherical when switching to %s",
+    (indexType) => {
+      const onChange = jest.fn();
+      render(
+        <VectorEmbeddingPoliciesComponent
+          vectorEmbeddingsBaseline={[]}
+          vectorEmbeddings={embeddings}
+          vectorIndexes={[]}
+          onVectorEmbeddingChange={onChange}
+        />,
+      );
+
+      fireEvent.click(screen.getByText("none"));
+      fireEvent.click(screen.getByRole("option", { name: indexType }));
+
+      expect(screen.getByText("Spherical")).toBeInTheDocument();
+      expect(onChange).toHaveBeenLastCalledWith(
+        embeddings,
+        [expect.objectContaining({ type: indexType, quantizerType: "spherical" })],
+        true,
+      );
+    },
+  );
+
+  test("preserves a Product quantizer and its byte size when loading and changing to another quantized index", () => {
+    const onChange = jest.fn();
+    render(
+      <VectorEmbeddingPoliciesComponent
+        vectorEmbeddingsBaseline={[]}
+        vectorEmbeddings={embeddings}
+        vectorIndexes={[{ path: "/vector", type: "diskANN", quantizerType: "product", quantizationByteSize: 64 }]}
+        onVectorEmbeddingChange={onChange}
+      />,
+    );
+
+    expect(screen.getByText("Product")).toBeInTheDocument();
+    expect(onChange).toHaveBeenLastCalledWith(
+      embeddings,
+      [expect.objectContaining({ type: "diskANN", quantizerType: "product", quantizationByteSize: 64 })],
+      true,
+    );
+
+    fireEvent.click(screen.getByText("diskANN"));
+    fireEvent.click(screen.getByRole("option", { name: "quantizedFlat" }));
+
+    expect(onChange).toHaveBeenLastCalledWith(
+      embeddings,
+      [expect.objectContaining({ type: "quantizedFlat", quantizerType: "product", quantizationByteSize: 64 })],
+      true,
+    );
+  });
+
+  test.each([
+    {
+      indexType: "flat",
+      expectedIndexes: [expect.objectContaining({ type: "flat", quantizationByteSize: undefined })],
+    },
+    { indexType: "none", expectedIndexes: [] },
+  ])("clears the byte size when switching to $indexType", ({ indexType, expectedIndexes }) => {
+    const onChange = jest.fn();
+    const view = render(
+      <VectorEmbeddingPoliciesComponent
+        vectorEmbeddingsBaseline={[]}
+        vectorEmbeddings={embeddings}
+        vectorIndexes={[{ path: "/vector", type: "diskANN", quantizerType: "product", quantizationByteSize: 64 }]}
+        onVectorEmbeddingChange={onChange}
+      />,
+    );
+    const byteSize = view.container.querySelector("#vector-policy-quantizationByteSize-1");
+
+    expect(byteSize).toHaveValue("64");
+    fireEvent.click(screen.getByText("diskANN"));
+    fireEvent.click(screen.getByRole("option", { name: indexType }));
+
+    expect(byteSize).toBeDisabled();
+    expect(byteSize).toHaveValue("");
+    expect(onChange).toHaveBeenLastCalledWith(embeddings, expectedIndexes, true);
+  });
+
+  test.each(["diskANN", "quantizedFlat"] as const)(
+    "allows byte sizes only for Product and clears them when selecting Spherical for %s",
+    (indexType) => {
+      const onChange = jest.fn();
+      const view = render(
+        <VectorEmbeddingPoliciesComponent
+          vectorEmbeddingsBaseline={[]}
+          vectorEmbeddings={embeddings}
+          vectorIndexes={[{ path: "/vector", type: indexType }]}
+          onVectorEmbeddingChange={onChange}
+        />,
+      );
+      const byteSize = view.container.querySelector("#vector-policy-quantizationByteSize-1");
+
+      expect(byteSize).toBeDisabled();
+
+      fireEvent.click(screen.getByText("Spherical"));
+      fireEvent.click(screen.getByRole("option", { name: "Product" }));
+      expect(byteSize).not.toBeDisabled();
+      fireEvent.change(byteSize, { target: { value: "64" } });
+      expect(onChange).toHaveBeenLastCalledWith(
+        embeddings,
+        [expect.objectContaining({ quantizerType: "product", quantizationByteSize: 64 })],
+        true,
+      );
+
+      fireEvent.click(screen.getByText("Product"));
+      fireEvent.click(screen.getByRole("option", { name: "Spherical" }));
+      expect(byteSize).toBeDisabled();
+      expect(byteSize).toHaveValue("");
+      expect(onChange).toHaveBeenLastCalledWith(
+        embeddings,
+        [expect.objectContaining({ quantizerType: "spherical", quantizationByteSize: undefined })],
+        true,
+      );
+
+      fireEvent.click(screen.getByText("Spherical"));
+      fireEvent.click(screen.getByRole("option", { name: "Product" }));
+      expect(byteSize).not.toBeDisabled();
+      expect(byteSize).toHaveValue("");
+    },
+  );
+});
+
 describe("VectorEmbeddingPoliciesComponent - embedding source", () => {
   const newEmbedding: VectorEmbedding[] = [
     { path: "/vector2", dataType: "float32", distanceFunction: "cosine", dimensions: 1536 },
