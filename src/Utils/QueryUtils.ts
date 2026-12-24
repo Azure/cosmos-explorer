@@ -1,5 +1,10 @@
 import { PartitionKey, PartitionKeyDefinition } from "@azure/cosmos";
-import { getRUThreshold, ruThresholdEnabled } from "Shared/StorageUtility";
+import { Platform, configContext } from "ConfigContext";
+import { Keys, t } from "Localization";
+import { isFabricNative } from "Platform/Fabric/FabricUtil";
+import { LocalStorageUtility, getRUThreshold, ruThresholdEnabled, StorageKey } from "Shared/StorageUtility";
+import * as TelemetryProcessor from "Shared/Telemetry/TelemetryProcessor";
+import { Action, ActionModifiers } from "Shared/Telemetry/TelemetryConstants";
 import { userContext } from "UserContext";
 import { logConsoleWarning } from "Utils/NotificationConsoleUtils";
 import * as DataModels from "../Contracts/DataModels";
@@ -77,9 +82,31 @@ export function buildDocumentsQueryPartitionProjections(
   return projections.join(",");
 }
 
+export interface QueryExecutionSettings {
+  ruThreshold?: number;
+  enableQueryControl: boolean;
+  maxDegreeOfParallelism: number;
+}
+
+export const isQueryControlEnforcedByRUThreshold = (enabled: boolean): boolean =>
+  enabled && userContext.apiType === "SQL" && configContext.platform !== Platform.Emulator && !isFabricNative();
+
+export const getQueryExecutionSettings = (): QueryExecutionSettings => {
+  const limitEnabled = userContext.apiType === "SQL" && ruThresholdEnabled();
+  const enforceQueryControl = isQueryControlEnforcedByRUThreshold(limitEnabled);
+  return {
+    ruThreshold: limitEnabled ? getRUThreshold() : undefined,
+    enableQueryControl: enforceQueryControl || LocalStorageUtility.getEntryBoolean(StorageKey.QueryControlEnabled),
+    maxDegreeOfParallelism: enforceQueryControl
+      ? 1
+      : LocalStorageUtility.getEntryNumber(StorageKey.MaxDegreeOfParellism),
+  };
+};
+
 export const queryPagesUntilContentPresent = async (
   firstItemIndex: number,
   queryItems: (itemIndex: number) => Promise<ViewModels.QueryResults>,
+  settings: QueryExecutionSettings = getQueryExecutionSettings(),
 ): Promise<ViewModels.QueryResults> => {
   let roundTrips = 0;
   let netRequestCharge = 0;
@@ -90,13 +117,27 @@ export const queryPagesUntilContentPresent = async (
     results.requestCharge = Number(results.requestCharge) + netRequestCharge;
     netRequestCharge = Number(results.requestCharge);
 
-    if (results.hasMoreResults && userContext.apiType === "SQL" && ruThresholdEnabled()) {
-      const ruThreshold: number = getRUThreshold();
-      if (netRequestCharge > ruThreshold) {
+    if (results.hasMoreResults && settings.ruThreshold !== undefined) {
+      const ruThreshold = settings.ruThreshold;
+      if (netRequestCharge >= ruThreshold) {
         logConsoleWarning(
-          `Warning: Query has exceeded the Request Unit threshold of ${ruThreshold} RUs. Query results show only those documents returned before the threshold was exceeded`,
+          t(Keys.tabs.query.ruLimitExceeded, {
+            charge: netRequestCharge.toLocaleString(),
+            limit: ruThreshold.toLocaleString(),
+          }),
         );
         results.ruThresholdExceeded = true;
+        results.ruThresholdContext = {
+          limit: ruThreshold,
+          queryControlEnabled: settings.enableQueryControl,
+        };
+        TelemetryProcessor.trace(Action.QueryRuThresholdExceeded, ActionModifiers.Mark, {
+          apiType: userContext.apiType,
+          ruThreshold,
+          requestCharge: netRequestCharge,
+          queryControlEnabled: settings.enableQueryControl,
+          maxDegreeOfParallelism: settings.maxDegreeOfParallelism,
+        });
         return results;
       }
     }
