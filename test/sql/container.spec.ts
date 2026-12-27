@@ -17,6 +17,114 @@ import {
 // The test harness URL contains authentication tokens.
 test.use({ trace: "off", video: "off" });
 
+test("saves container ingestion mode and displays the ARM expiration", async ({ page }) => {
+  test.setTimeout(60_000);
+  const accountName = "ingestion-mode-test";
+  const subscriptionId = "00000000-0000-0000-0000-000000000000";
+  const resourceGroup = "ingestion-mode-test";
+  const accountPath = `/subscriptions/${subscriptionId}/resourceGroups/${resourceGroup}/providers/Microsoft.DocumentDB/databaseAccounts/${accountName}`;
+  const databasePath = `${accountPath}/sqlDatabases/db`;
+  const containerPath = `${databasePath}/containers/items`;
+  const settingsPath = `${containerPath}/ingestionModeSettings/default`;
+  const operationPath = `${accountPath}/ingestionModeOperation`;
+  const container = { id: "items", partitionKey: { paths: ["/id"], kind: "Hash", version: 2 } };
+  let enabled = false;
+  const settingsResponse = () => ({
+    properties: {
+      provisioningState: "Succeeded",
+      resource: enabled
+        ? { requestedState: "Enable", status: "Active", activePeriodExpiresAt: "2099-12-28T08:00:00Z" }
+        : { requestedState: "Disable", status: "Inactive" },
+    },
+  });
+
+  await page.route(
+    (url) =>
+      url.hostname === `${accountName}.documents.azure.com` ||
+      (url.origin === "https://127.0.0.1:1234" && /^\/proxy(\/|$)/.test(url.pathname)),
+    (route) =>
+      route.fulfill({
+        json: new URL(route.request().url()).pathname.endsWith("/dbs/db/colls/items")
+          ? container
+          : { id: accountName, readableLocations: [], writableLocations: [] },
+      }),
+  );
+  await page.route("https://management.azure.com/**", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    switch (url.pathname) {
+      case accountPath:
+        return route.fulfill({
+          json: {
+            id: accountPath,
+            name: accountName,
+            location: "West US",
+            kind: "GlobalDocumentDB",
+            properties: {
+              documentEndpoint: `https://${accountName}.documents.azure.com/`,
+              capabilities: [{ name: "EnableContainerLevelIngestionMode" }, { name: "EnableServerless" }],
+              disableLocalAuth: false,
+            },
+          },
+        });
+      case `${accountPath}/listKeys`:
+        return route.fulfill({ json: { primaryMasterKey: Buffer.from("test-only-key").toString("base64") } });
+      case `${accountPath}/sqlDatabases`:
+        return route.fulfill({ json: { value: [{ name: "db", properties: { resource: { id: "db" } } }] } });
+      case `${databasePath}/containers`:
+        return route.fulfill({ json: { value: [{ name: "items", properties: { resource: container } }] } });
+      case `${containerPath}/storedProcedures`:
+      case `${containerPath}/userDefinedFunctions`:
+      case `${containerPath}/triggers`:
+        return route.fulfill({ json: { value: [] } });
+      case containerPath:
+        return route.fulfill({ json: { name: "items", properties: { resource: container } } });
+      case settingsPath:
+        expect(url.searchParams.get("api-version")).toBe("2026-09-01-preview");
+        if (request.method() === "PUT") {
+          expect(request.postDataJSON()).toEqual({ properties: { resource: { requestedState: "Enable" } } });
+          return route.fulfill({
+            status: 201,
+            headers: {
+              Location: `${url.origin}${operationPath}`,
+              "Access-Control-Expose-Headers": "Location",
+            },
+            json: { properties: { provisioningState: "Updating" } },
+          });
+        }
+        expect(request.method()).toBe("GET");
+        return route.fulfill({ json: settingsResponse() });
+      case operationPath:
+        enabled = true;
+        return route.fulfill({ json: settingsResponse() });
+      default:
+        return route.fulfill({
+          status: 404,
+          json: { code: "NotFound", message: `No test resource at ${url.pathname}.` },
+        });
+    }
+  });
+
+  const params = new URLSearchParams({
+    accountName,
+    subscriptionId,
+    resourceGroup,
+    token: "test-only-token",
+    iframeSrc: "explorer.html?platform=Portal&disablePortalInitCache&feature.enableCopilot=false",
+  });
+  await page.goto(`https://127.0.0.1:1234/testExplorer.html?${params}`);
+  const explorer = await DataExplorer.waitForExplorer(page);
+  const containerNode = await explorer.waitForContainerNode("db", "items");
+  await containerNode.expand();
+  await explorer.frame.getByTestId("TreeNode:db/items/Settings").click();
+  const mode = explorer.frame.getByRole("radiogroup", { name: "Ingestion Mode (preview)" });
+  await expect(mode.getByRole("radio", { name: "Off" })).toBeChecked();
+  await mode.getByRole("radio", { name: "On" }).check();
+  await expect(explorer.frame.getByText(/Standard billing applies/)).toHaveCount(0);
+  await explorer.commandBarButton(CommandBarButton.Save).click();
+  await expect(explorer.frame.getByText(/December 28, 2099.*Standard billing applies/)).toBeVisible();
+});
+
 test.describe("Database sorting", () => {
   const openExplorer = async (page: Page, databaseIds: string[]): Promise<DataExplorer> => {
     const accountName = "database-sorting-test";
