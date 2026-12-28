@@ -77,6 +77,7 @@ export const getStopwordValidationError = (
 export const isFullTextPolicyValid = (
   policy: FullTextPolicy,
   lockedIndexes: readonly FullTextIndex[] = [],
+  validateStopwords = true,
 ): boolean => {
   // Future policies are read-only in this editor and must not block unrelated settings saves.
   if (!isSupportedFullTextPolicy(policy)) {
@@ -84,9 +85,12 @@ export const isFullTextPolicyValid = (
   }
   const lockedPaths = new Set(lockedIndexes.map(({ path }) => path));
   const paths = policy.fullTextPaths.map(({ path }) => path);
+  const pathsValid = paths.every((path) => path.trim().length > 0) && new Set(paths).size === paths.length;
+  // Hidden stopword settings are preserved as-is and must not block saves the user cannot fix.
+  if (!pathsValid || !validateStopwords) {
+    return pathsValid;
+  }
   return (
-    paths.every((path) => path.trim().length > 0) &&
-    new Set(paths).size === paths.length &&
     (lockedPaths.size > 0 || getStopwordValidationError(policy.defaultSpec, policy.package) === undefined) &&
     policy.fullTextPaths.every(
       (path) => lockedPaths.has(path.path) || getStopwordValidationError(path, policy.package) === undefined,
