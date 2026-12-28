@@ -154,7 +154,6 @@ exports[`AddGlobalSecondaryIndexPanel render default panel 1`] = `
         setFullTextPolicyValidated={[Function]}
       />
       <AdvancedComponent
-        setSubPartitionKeys={[Function]}
         setUseHashV1={[Function]}
       />
     </Stack>
