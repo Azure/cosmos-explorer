@@ -40,7 +40,7 @@ const row: CopyJobRow = {
 };
 const secondRow = { ...row, job: { ...row.job, id: "weekly", displayName: "Weekly orders" } };
 const start = "2026-12-15T12:00:00Z";
-const end = "2026-12-15T12:05:00Z";
+const end = "2026-12-15T12:01:44Z";
 const completed = { id: "first-run", status: "Completed", startTimeUtc: start, endTimeUtc: end };
 const draft: CopyJobDraftV1 = {
   version: 1,
@@ -74,7 +74,6 @@ const renderTab = (autoOpenDraft = true) => {
               onClick={(event) => button.onCommandClick?.(event)}
               disabled={button.disabled}
             >
-              {button.iconSrc && <img src={button.iconSrc} alt="" />}
               {button.commandButtonLabel}
             </button>
           ))}
@@ -270,7 +269,22 @@ it("does not automatically open after an unsuccessful first scan", async () => {
 });
 
 it("links to Fabric and displays each matching job with its latest run", async () => {
-  scriptScan({ kind: "match", row }, { kind: "match", row: secondRow });
+  scriptScan(
+    {
+      kind: "match",
+      row: {
+        ...row,
+        connection: {
+          id: "connection",
+          displayName: "Sales account",
+          type: "CosmosDB",
+          credentialType: "WorkspaceIdentity",
+          myRole: "UserWithReshare",
+        },
+      },
+    },
+    { kind: "match", row: secondRow },
+  );
   jest
     .mocked(listJobInstances)
     .mockResolvedValue([{ id: "waiting", status: "NotStarted", startTimeUtc: start }])
@@ -285,7 +299,7 @@ it("links to Fabric and displays each matching job with its latest run", async (
     within(screen.getAllByRole("table")[0])
       .getAllByRole("columnheader")
       .map((header) => header.textContent),
-  ).toEqual(["Fabric CopyJob Name", "Source in Fabric", "Connection", "Last run", "Actions"]);
+  ).toEqual(["CopyJob", "Source in Fabric", "Connection", "Last run", "Actions"]);
   expect(daily.getByRole("link", { name: "Daily orders" })).toHaveAttribute("href", href);
   expect(daily.getByText("Workspace:")).toBeVisible();
   expect(daily.getByText("OneLake Artifact:")).toBeVisible();
@@ -294,21 +308,37 @@ it("links to Fabric and displays each matching job with its latest run", async (
   expect(daily.getByRole("link", { name: "Sales lakehouse" })).toHaveAttribute("href", lakehouse);
   expect(daily.getByRole("link", { name: "dbo.orders" })).toHaveAttribute("href", lakehouse);
   expect(daily.getByRole("link", { name: "Sales account" })).toHaveAttribute("href", fabricUrl("/groups/me/gateways"));
-  expect(await daily.findByText("Completed")).toBeVisible();
-  expect(daily.getByText(`${new Date(start).toLocaleString()} – ${new Date(end).toLocaleString()}`)).toBeVisible();
-  expect(within(screen.getByRole("row", { name: /Weekly orders/ })).getByText("Not Started")).toBeVisible();
-  const manage = screen.getByRole("button", { name: "Manage connections in Fabric" });
-  expect(screen.getByRole("toolbar", { name: "Data Explorer" })).toContainElement(manage);
-  expect(manage.querySelector("img")).toBeInTheDocument();
-  const open = jest.spyOn(window, "open").mockImplementation(() => null);
-  fireEvent.click(manage);
-  expect(open).toHaveBeenCalledWith(fabricUrl("/groups/me/gateways"), "_blank", "noopener,noreferrer");
-  open.mockRestore();
+  expect(daily.getByText("Name:")).toBeVisible();
+  expect(daily.getByText("Authentication:")).toBeVisible();
+  expect(daily.getByText("Workspace identity")).toBeVisible();
+  expect(daily.getByText("Your access:")).toBeVisible();
+  expect(daily.getByText("User with resharing")).toBeVisible();
+  expect(await daily.findByText("Complete")).toBeVisible();
+  expect(daily.getByText("Status:")).toBeVisible();
+  expect(daily.getByText("Start:")).toBeVisible();
+  expect(daily.getByText(new Date(start).toLocaleString())).toBeVisible();
+  expect(daily.getByText("End:")).toBeVisible();
+  expect(daily.getByText(new Date(end).toLocaleString())).toBeVisible();
+  expect(daily.getByText("Duration:")).toBeVisible();
+  expect(daily.getByText("1 min 44s")).toBeVisible();
+  const weekly = within(screen.getByRole("row", { name: /Weekly orders/ }));
+  expect(weekly.getByText("Not Started")).toBeVisible();
+  expect(weekly.getByText("Start:")).toBeVisible();
+  expect(weekly.getByText(new Date(start).toLocaleString())).toBeVisible();
+  expect(weekly.queryByText("End:")).not.toBeInTheDocument();
+  expect(weekly.queryByText("Duration:")).not.toBeInTheDocument();
+  expect(weekly.queryByText("Authentication:")).not.toBeInTheDocument();
+  expect(weekly.queryByText("Your access:")).not.toBeInTheDocument();
+  const manage = screen.getByRole("link", { name: "Manage connections in Fabric" });
+  expect(manage).toHaveAttribute("href", fabricUrl("/groups/me/gateways"));
+  expect(manage).toHaveAttribute("target", "_blank");
+  expect(manage.querySelector("svg")).toBeInTheDocument();
+  expect(screen.getByRole("table").compareDocumentPosition(manage)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   expect(screen.getByRole("button", { name: "New copy job" })).toBeEnabled();
   expect(screen.queryByText("Set test tokens")).not.toBeInTheDocument();
-  expect(screen.getByRole("toolbar", { name: "Data Explorer" })).toContainElement(
-    screen.getByRole("button", { name: "New copy job" }),
-  );
+  const toolbar = screen.getByRole("toolbar", { name: "Data Explorer" });
+  expect(toolbar).toContainElement(screen.getByRole("button", { name: "New copy job" }));
+  expect(within(toolbar).queryByRole("button", { name: "Manage connections in Fabric" })).not.toBeInTheDocument();
   expect(screen.queryByRole("toolbar", { name: "OneLake copy jobs" })).not.toBeInTheDocument();
 
   fireEvent.click(daily.getByRole("button", { name: "Actions" }));
@@ -365,7 +395,7 @@ it("re-reads only the selected job after running or canceling it", async () => {
   scriptScan({ kind: "match", row }, { kind: "match", row: secondRow });
   jest.mocked(listJobInstances).mockResolvedValue([completed]);
   renderTab();
-  expect(await screen.findAllByText("Completed")).toHaveLength(2);
+  expect(await screen.findAllByText("Complete")).toHaveLength(2);
   const daily = within(screen.getByRole("row", { name: /Daily orders/ }));
   jest
     .mocked(listJobInstances)
@@ -378,7 +408,7 @@ it("re-reads only the selected job after running or canceling it", async () => {
   fireEvent.click(screen.getByRole("menuitem", { name: "Run now" }));
   expect(await daily.findByText("Queued")).toBeVisible();
   expect(daily.queryByRole("progressbar")).not.toBeInTheDocument();
-  expect(daily.queryByText("Completed")).not.toBeInTheDocument();
+  expect(daily.queryByText("Complete")).not.toBeInTheDocument();
   await waitFor(() => expect(listJobInstances).toHaveBeenCalledTimes(3), { timeout: 10000 });
   expect(await daily.findByText("In Progress")).toBeVisible();
   expect(daily.getByText(new Date(start).toLocaleString())).toBeVisible();
@@ -404,7 +434,7 @@ it("offers to retry checking a run that did not leave its previous state", async
     await act(async () => {
       await Promise.resolve();
     });
-    expect(screen.getByText("Completed")).toBeVisible();
+    expect(screen.getByText("Complete")).toBeVisible();
 
     jest.mocked(listJobInstances).mockClear().mockResolvedValue([completed]);
     fireEvent.click(screen.getByRole("button", { name: "Actions" }));
@@ -421,7 +451,7 @@ it("offers to retry checking a run that did not leave its previous state", async
     expect(
       screen.getByText("The run didn't leave its previous state. Refresh the copy jobs and try again."),
     ).toBeVisible();
-    expect(screen.getByText("Completed")).toBeVisible();
+    expect(screen.getByText("Complete")).toBeVisible();
 
     jest.mocked(listJobInstances).mockResolvedValueOnce([{ id: "new", status: "NotStarted", startTimeUtc: start }]);
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -467,7 +497,7 @@ it("polls an in-progress copy job every 30 seconds until it finishes", async () 
       await Promise.resolve();
     });
     expect(listJobInstances).toHaveBeenCalledTimes(2);
-    expect(screen.getByText("Completed")).toBeVisible();
+    expect(screen.getByText("Complete")).toBeVisible();
 
     await act(async () => {
       jest.advanceTimersByTime(30000);

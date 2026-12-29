@@ -1,7 +1,6 @@
 import {
   Body1Strong,
   Button,
-  Caption1,
   Card,
   Dialog,
   DialogActions,
@@ -48,7 +47,6 @@ import { JobInstance, cancelJobInstance, listJobInstances, runCopyJob } from "Ut
 import { useSidePanel } from "hooks/useSidePanel";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import AddIcon from "../../../images/Add.svg";
-import ExternalLinkIcon from "../../../images/Link_blue.svg";
 import RefreshIcon from "../../../images/refresh-cosmos.svg";
 
 interface ListedJob {
@@ -73,6 +71,22 @@ const useStyles = makeStyles({
     minWidth: "800px",
     width: "100%",
   },
+  jobRow: {
+    "& > td": {
+      paddingTop: tokens.spacingVerticalL,
+      paddingBottom: tokens.spacingVerticalL,
+    },
+  },
+  manageConnections: {
+    display: "flex",
+    justifyContent: "flex-end",
+    marginTop: tokens.spacingVerticalM,
+  },
+  externalLink: {
+    alignItems: "center",
+    display: "inline-flex",
+    gap: tokens.spacingHorizontalXS,
+  },
   tableCell: {
     hyphens: "auto",
     overflowWrap: "anywhere",
@@ -81,27 +95,19 @@ const useStyles = makeStyles({
   tableHeaderCell: {
     whiteSpace: "nowrap",
   },
-  sourceCell: {
+  detailsCell: {
     display: "flex",
     flexDirection: "column",
     gap: tokens.spacingVerticalXS,
   },
-  sourceLine: {
+  detailsLine: {
     alignItems: "baseline",
     display: "grid",
     gap: tokens.spacingHorizontalXS,
     gridTemplateColumns: "max-content minmax(0, 1fr)",
   },
-  sourceLabel: {
+  detailsLabel: {
     fontWeight: tokens.fontWeightSemibold,
-  },
-  lastRunCell: {
-    display: "flex",
-    flexDirection: "column",
-    gap: tokens.spacingVerticalXXS,
-  },
-  lastRunTime: {
-    color: tokens.colorNeutralForeground2,
   },
   lastRunTableCell: {
     minWidth: "280px",
@@ -200,19 +206,62 @@ const displayRunStatus = (status: string): string => {
   }
 };
 
-const lastRunDisplay = (latest: ListedJob["latest"]): { status: string; time?: string } => {
+const displayCredentialType = (credentialType: string): string => {
+  switch (credentialType) {
+    case "WorkspaceIdentity":
+      return t("reverseEtl.copyJobs.credentialWorkspaceIdentity");
+    case "OAuth2":
+      return t("reverseEtl.copyJobs.credentialOAuth2");
+    case "Key":
+      return t("reverseEtl.copyJobs.credentialKey");
+    case "ServicePrincipal":
+      return t("reverseEtl.copyJobs.credentialServicePrincipal");
+    default:
+      return credentialType;
+  }
+};
+
+const displayConnectionRole = (role: string): string => {
+  switch (role) {
+    case "Owner":
+      return t("reverseEtl.copyJobs.roleOwner");
+    case "User":
+      return t("reverseEtl.copyJobs.roleUser");
+    case "UserWithReshare":
+      return t("reverseEtl.copyJobs.roleUserWithReshare");
+    default:
+      return role;
+  }
+};
+
+const lastRunDisplay = (
+  latest: ListedJob["latest"],
+): { status: string; start?: string; end?: string; duration?: string } => {
   if (!latest) {
     return { status: latest === null ? t("reverseEtl.copyJobs.neverRun") : "" };
   }
-  const start = latest.startTimeUtc ? new Date(latest.startTimeUtc).toLocaleString() : "";
+  const start = latest.startTimeUtc ? new Date(latest.startTimeUtc) : undefined;
+  const end = latest.endTimeUtc ? new Date(latest.endTimeUtc) : undefined;
+  if (!start || !Number.isFinite(start.getTime())) {
+    return { status: displayRunStatus(latest.status) };
+  }
+  if (!end || !Number.isFinite(end.getTime()) || end < start) {
+    return { status: displayRunStatus(latest.status), start: start.toLocaleString() };
+  }
+  const totalSeconds = Math.floor((end.getTime() - start.getTime()) / 1000);
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor(totalSeconds / 60) % 60;
+  const seconds = totalSeconds % 60;
+  const duration = hours
+    ? t("reverseEtl.copyJobs.durationHours", { hours, minutes, seconds })
+    : minutes
+    ? t("reverseEtl.copyJobs.durationMinutes", { minutes, seconds })
+    : t("reverseEtl.copyJobs.durationSeconds", { seconds });
   return {
     status: displayRunStatus(latest.status),
-    time: latest.endTimeUtc
-      ? t("reverseEtl.copyJobs.lastRunTime", {
-          start,
-          end: new Date(latest.endTimeUtc).toLocaleString(),
-        })
-      : t("reverseEtl.copyJobs.lastRunStartedAt", { start }),
+    start: start.toLocaleString(),
+    end: end.toLocaleString(),
+    duration,
   };
 };
 
@@ -541,14 +590,6 @@ export const CopyJobsTab: React.FC<CopyJobsTabProps> = ({
         ariaLabel: t("common.refresh"),
         hasPopup: false,
       },
-      {
-        iconSrc: ExternalLinkIcon,
-        iconAlt: t("reverseEtl.copyJobs.manageConnections"),
-        onCommandClick: () => window.open(fabricLinks.connections(), "_blank", "noopener,noreferrer"),
-        commandButtonLabel: t("reverseEtl.copyJobs.manageConnections"),
-        ariaLabel: t("reverseEtl.copyJobs.manageConnections"),
-        hasPopup: false,
-      },
     ]);
     return () => onCommandBarButtonsChange?.([]);
   }, [onCommandBarButtonsChange, refresh, startCopyJob]);
@@ -611,6 +652,12 @@ export const CopyJobsTab: React.FC<CopyJobsTabProps> = ({
       <TableCellLayout>{href ? renderLink(href, text) : text}</TableCellLayout>
     </TableCell>
   );
+  const renderDetail = (label: string, value: React.ReactNode) => (
+    <div className={styles.detailsLine}>
+      <span className={styles.detailsLabel}>{label}:</span>
+      <span>{value}</span>
+    </div>
+  );
   const columns = [
     { label: t("reverseEtl.copyJobs.name") },
     { label: t("reverseEtl.copyJobs.sourceInFabric") },
@@ -643,24 +690,22 @@ export const CopyJobsTab: React.FC<CopyJobsTabProps> = ({
           return (
             <TableRow
               key={`${workspace.id}/${job.id}`}
+              className={styles.jobRow}
               aria-selected={selectedId === job.id}
               appearance={selectedId === job.id ? "brand" : "none"}
             >
               {renderLinkCell(href, job.displayName)}
               <TableCell className={mergeClasses(styles.tableCell, styles.lastRunTableCell)}>
-                <div className={styles.sourceCell}>
-                  <div className={styles.sourceLine}>
-                    <span className={styles.sourceLabel}>{t("reverseEtl.copyJobs.workspace")}:</span>
-                    {renderLink(fabricLinks.workspace(workspace.id), workspace.displayName)}
-                  </div>
-                  <div className={styles.sourceLine}>
-                    <span className={styles.sourceLabel}>{t("reverseEtl.copyJobs.oneLakeArtifact")}:</span>
-                    {itemHref ? renderLink(itemHref, sourceItem?.displayName ?? itemId ?? "") : itemId}
-                  </div>
-                  <div className={styles.sourceLine}>
-                    <span className={styles.sourceLabel}>{t("reverseEtl.create.table")}:</span>
-                    {itemHref ? renderLink(itemHref, table) : table}
-                  </div>
+                <div className={styles.detailsCell}>
+                  {renderDetail(
+                    t("reverseEtl.copyJobs.workspace"),
+                    renderLink(fabricLinks.workspace(workspace.id), workspace.displayName),
+                  )}
+                  {renderDetail(
+                    t("reverseEtl.copyJobs.oneLakeArtifact"),
+                    itemHref ? renderLink(itemHref, sourceItem?.displayName ?? itemId ?? "") : itemId,
+                  )}
+                  {renderDetail(t("reverseEtl.create.table"), itemHref ? renderLink(itemHref, table) : table)}
                 </div>
               </TableCell>
               {unconfirmed ? (
@@ -673,12 +718,30 @@ export const CopyJobsTab: React.FC<CopyJobsTabProps> = ({
                   </MessageBar>
                 </TableCell>
               ) : (
-                renderLinkCell(connection && fabricLinks.connections(), connection?.displayName ?? "")
+                <TableCell className={styles.tableCell}>
+                  {connection && (
+                    <div className={styles.detailsCell}>
+                      {renderDetail(
+                        t("reverseEtl.copyJobs.connectionName"),
+                        renderLink(fabricLinks.connections(), connection.displayName),
+                      )}
+                      {connection.credentialType &&
+                        renderDetail(
+                          t("reverseEtl.copyJobs.authentication"),
+                          displayCredentialType(connection.credentialType),
+                        )}
+                      {connection.myRole &&
+                        renderDetail(t("reverseEtl.copyJobs.yourAccess"), displayConnectionRole(connection.myRole))}
+                    </div>
+                  )}
+                </TableCell>
               )}
               <TableCell className={styles.tableCell}>
-                <div className={styles.lastRunCell}>
-                  <Body1Strong>{lastRun.status}</Body1Strong>
-                  {lastRun.time && <Caption1 className={styles.lastRunTime}>{lastRun.time}</Caption1>}
+                <div className={styles.detailsCell}>
+                  {lastRun.status && renderDetail(t("containerCopy.monitorJobs.columns.status"), lastRun.status)}
+                  {lastRun.start && renderDetail(t("reverseEtl.copyJobs.lastRunStart"), lastRun.start)}
+                  {lastRun.end && renderDetail(t("reverseEtl.copyJobs.lastRunEnd"), lastRun.end)}
+                  {lastRun.duration && renderDetail(t("containerCopy.monitorJobs.columns.duration"), lastRun.duration)}
                 </div>
               </TableCell>
               <TableCell className={styles.actionColumn}>
@@ -862,6 +925,17 @@ export const CopyJobsTab: React.FC<CopyJobsTabProps> = ({
           </Card>
         </div>
       )}
+      <div className={styles.manageConnections}>
+        <Link
+          className={styles.externalLink}
+          href={fabricLinks.connections()}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {t("reverseEtl.copyJobs.manageConnections")}
+          <OpenRegular aria-hidden />
+        </Link>
+      </div>
       {unreadable > 0 && (
         <p>
           {t("reverseEtl.copyJobs.unreadable", { count: unreadable })}{" "}

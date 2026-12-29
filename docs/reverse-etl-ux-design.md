@@ -64,7 +64,7 @@ Cases the scan can't settle:
   the connection ID, but not its name or the account endpoint. Since Get Connection also requires connection
   permission, the name can't be resolved for an inaccessible connection. If database and container names match, the
   job is listed with a "Destination account can't be confirmed" error in its Connection cell. The error asks the user
-  to request access; the Manage connections toolbar button opens Fabric's connections list to find and share it.
+  to request access; the Manage connections link below the table opens Fabric's connections list to find and share it.
   Only Open in Fabric is available for the row; Run, Cancel and Delete are hidden. These rows aren't counted as
   duplicates.
 - **Get Copy Job Definition returns 202.** Fabric doesn't expose `Location` to the browser, so the definition can't
@@ -75,17 +75,18 @@ Cases the scan can't settle:
 
 Columns:
 
-- Name (link: open in Fabric)
+- CopyJob (link: open in Fabric)
 - Workspace
 - Source: item / schema.table
 - Connection
-- Last run: status, start and end time; **Never run** when there is none
+- Last run: separate **Status**, **Start**, **End**, and **Duration** lines (for example, `1 min 44s`).
+  Runs without an end time omit **End** and **Duration**; jobs without a run show **Never run** as their status.
 
 Row actions (overflow menu): Run now, Cancel run, Open in Fabric, Delete. When the destination account is
 unconfirmed, only Open in Fabric is available; running, cancelling and deleting the job are hidden because the
 destination can't be verified. No in-app editing in v1; changes go through Open in Fabric.
 
-Toolbar: **New copy job**, **Refresh**, **Manage connections in Fabric**.
+Toolbar: **New copy job**, **Refresh**.
 
 Banner above the table, when this browser has an unfinished draft for this container (section 5.4):
 
@@ -130,7 +131,7 @@ would also mean duplicating sharing, which Data Explorer has no other reason to 
 - The table shows each job's connection when it is visible to the user. For an inaccessible connection, the name
   can't be retrieved; the row explains that the name and destination account are unconfirmed.
 - Delete cleans up a connection no copy job uses any more (3.4), which covers the connections Data Explorer creates.
-- A **Manage connections in Fabric** toolbar button opens the Fabric connections list.
+- A right-aligned **Manage connections in Fabric** link below the table opens the Fabric connections list.
 
 Connections Data Explorer creates:
 
@@ -649,7 +650,8 @@ Goal: the entry point and the list of copy jobs (section 3). Scope:
 - A table filled from the WI-2 scan as workspaces are checked: Name (link to Fabric), Workspace, Source, Connection,
   Last run; the per-row "Destination account can't be confirmed" error; the unreadable and failed-workspace notes with
   Retry.
-- Toolbar: New copy job (wired in WI-7), Refresh, Manage connections (D8), Set test tokens in dev builds (D1).
+- Toolbar: New copy job (wired in WI-7), Refresh, Set test tokens in dev builds (D1).
+- Below the table: Manage connections in Fabric link (D8).
 - Row actions: Run now and Cancel run (each re-reads only that row), Open in Fabric. Delete is WI-9.
 - Strings (D7); E2E spec labels updated for the rename.
 
