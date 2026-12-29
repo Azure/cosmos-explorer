@@ -298,7 +298,7 @@ it("links to Fabric and displays each matching job with its latest run", async (
     within(screen.getAllByRole("table")[0])
       .getAllByRole("columnheader")
       .map((header) => header.textContent),
-  ).toEqual(["Name", "Source in Fabric", "Connection", "Last run", "Actions"]);
+  ).toEqual(["Fabric CopyJob Name", "Source in Fabric", "Connection", "Last run", "Actions"]);
   expect(daily.getByRole("link", { name: "Daily orders" })).toHaveAttribute("href", href);
   expect(daily.getByText("Workspace:")).toBeVisible();
   expect(daily.getByText("OneLake Artifact:")).toBeVisible();
@@ -327,21 +327,39 @@ it("links to Fabric and displays each matching job with its latest run", async (
   expect(openInFabric.querySelector("svg")).toBeInTheDocument();
 }, 30000);
 
-it("groups unconfirmed jobs separately and offers a retry for each incomplete scan count", async () => {
+it("shows the account confirmation error only in the affected row and offers retries for incomplete scans", async () => {
   scriptScan(
-    { kind: "unconfirmed", row: { ...row, sourceItem: undefined, connection: undefined } },
+    {
+      kind: "unconfirmed",
+      row: {
+        ...row,
+        sourceItem: undefined,
+        connection: undefined,
+        summary: { ...row.summary, destinationConnectionId: "33333333-3333-3333-3333-333333333333" },
+      },
+    },
+    { kind: "match", row: secondRow },
     { kind: "unreadable", workspace, job: secondRow.job },
     { kind: "workspaceFailed", workspace, error: new Error("Unavailable") },
   );
   scriptScan();
   renderTab();
-  expect(await screen.findByRole("heading", { name: "Destination account can't be confirmed" })).toBeVisible();
+  const table = within(await screen.findByRole("table"));
+  const unconfirmed = within(await table.findByRole("row", { name: /Daily orders/ }));
+  const confirmed = within(await table.findByRole("row", { name: /Weekly orders/ }));
+  const errorMessage = screen.getByRole("group", { name: "Destination account can't be confirmed" });
+  expect(unconfirmed.getByRole("cell", { name: /Destination account can't be confirmed/ })).toContainElement(
+    errorMessage,
+  );
+  expect(confirmed.queryByRole("group", { name: "Destination account can't be confirmed" })).not.toBeInTheDocument();
   expect(
-    screen.getByText(
-      "You don't have access to the connection these copy jobs use, so the destination account can't be confirmed.",
+    within(errorMessage).getByText(
+      "The database and container names match, but this job may target a different account. Ask the connection owner to share the connection in Fabric, then refresh.",
     ),
   ).toBeVisible();
-  const unconfirmed = within(screen.getByRole("table"));
+  expect(
+    within(errorMessage).getByRole("link", { name: "Connection ID: 33333333-3333-3333-3333-333333333333" }),
+  ).toHaveAttribute("href", "https://app.fabric.microsoft.com/groups/me/gateways?experience=fabric-developer");
   expect(unconfirmed.getByRole("link", { name: "Daily orders" })).toBeVisible();
   expect(unconfirmed.getByRole("link", { name: "source" })).toBeVisible();
   expect(unconfirmed.getByRole("link", { name: "dbo.orders" })).toBeVisible();
@@ -353,7 +371,7 @@ it("groups unconfirmed jobs separately and offers a retry for each incomplete sc
   fireEvent.click(retries[0]);
   expect(await screen.findByText("Copy data from Fabric OneLake to this container in a few steps.")).toBeVisible();
   expect(scanCopyJobs).toHaveBeenCalledTimes(2);
-});
+}, 30000);
 
 it("re-reads only the selected job after running or canceling it", async () => {
   scriptScan({ kind: "match", row }, { kind: "match", row: secondRow });

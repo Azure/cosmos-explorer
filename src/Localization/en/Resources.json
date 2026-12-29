@@ -133,7 +133,7 @@
       "newCopyJob": "New copy job",
       "createCopyJob": "Start",
       "manageConnections": "Manage connections in Fabric",
-      "name": "Name",
+      "name": "Fabric CopyJob Name",
       "workspace": "Workspace",
       "source": "Source",
       "sourceInFabric": "Source in Fabric",
@@ -157,7 +157,8 @@
       "progressStarting": "Checking workspaces…",
       "empty": "Copy data from Fabric OneLake to this container in a few steps.",
       "unconfirmedTitle": "Destination account can't be confirmed",
-      "unconfirmedHint": "You don't have access to the connection these copy jobs use, so the destination account can't be confirmed.",
+      "unconfirmedHint": "The database and container names match, but this job may target a different account. Ask the connection owner to share the connection in Fabric, then refresh.",
+      "connectionId": "Connection ID: {{id}}",
       "unreadable": "{{count}} copy jobs couldn't be checked.",
       "workspacesFailed": "{{count}} workspaces couldn't be checked."
     },

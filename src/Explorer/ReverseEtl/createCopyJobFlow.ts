@@ -45,8 +45,32 @@ export class CopyJobNameInUseError extends Error {
   name = "CopyJobNameInUseError";
 }
 
-export const connectionName = (accountName: string, workspaceName: string): string =>
-  `Cosmos DB ${accountName} · ${workspaceName}`.slice(0, 200);
+// Connections are visible only to the people they're shared with, so new ones include the creator to keep names unique.
+export const connectionName = (accountName: string, workspaceName: string, userName?: string): string =>
+  `Cosmos DB ${accountName} · ${workspaceName}${userName ? ` · ${userName}` : ""}`.slice(0, 200);
+
+export const connectionUserName = (token: string): string | undefined => {
+  const payload = token.split(".")[1];
+  if (!payload) {
+    return undefined;
+  }
+  try {
+    const binary = atob(payload.replace(/-/g, "+").replace(/_/g, "/"));
+    const claims: unknown = JSON.parse(
+      new TextDecoder().decode(Uint8Array.from(binary, (character) => character.charCodeAt(0))),
+    );
+    if (typeof claims !== "object" || claims === null) {
+      return undefined;
+    }
+    const record = claims as Record<string, unknown>;
+    const name = [record.upn, record.preferred_username, record.unique_name, record.email].find(
+      (value): value is string => typeof value === "string" && value.trim() !== "",
+    );
+    return name?.trim();
+  } catch {
+    return undefined;
+  }
+};
 
 const operationIds: CreateOperationId[] = ["identity", "access", "connection", "copyJob", "run"];
 
@@ -55,14 +79,17 @@ export const findReusableConnection = (
   target: ContainerTarget,
   accountName: string,
   workspaceName: string,
+  userName?: string,
 ): FabricConnection | undefined => {
-  const name = connectionName(accountName, workspaceName);
-  return connections.find(
+  const baseName = connectionName(accountName, workspaceName);
+  const candidates = connections.filter(
     (c) =>
       isConnectionForAccount(c, target.documentEndpoint) &&
       c.credentialType === "WorkspaceIdentity" &&
-      c.displayName === name,
+      (c.displayName === baseName || c.displayName.startsWith(`${baseName} · `)),
   );
+  const ownName = userName && connectionName(accountName, workspaceName, userName);
+  return candidates.find((c) => c.displayName === ownName) ?? candidates[0];
 };
 
 export const runCreateCopyJob = async (
@@ -118,12 +145,14 @@ export const runCreateCopyJob = async (
     report({ id, state: canWrite ? "alreadyDone" : "done" });
 
     const connectionToken = await begin("connection");
-    const name = connectionName(input.accountName, workspace.displayName);
+    const userName = connectionUserName(connectionToken);
+    const name = connectionName(input.accountName, workspace.displayName, userName);
     const existingConnection = findReusableConnection(
       await listConnections(connectionToken, signal),
       target,
       input.accountName,
       workspace.displayName,
+      userName,
     );
     checkAbort();
     const connectionId =

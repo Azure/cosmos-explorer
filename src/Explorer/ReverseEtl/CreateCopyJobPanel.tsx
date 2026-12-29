@@ -69,6 +69,7 @@ import { CopyJobDraftV1, discardDraft, saveDraft } from "./copyJobDraft";
 import { CopyJobRow, findDuplicate, scanCopyJobs } from "./copyJobScan";
 import {
   connectionName,
+  connectionUserName,
   CopyJobNameInUseError,
   findReusableConnection,
   OperationStatus,
@@ -211,6 +212,7 @@ export const CreateCopyJobPanel: React.FC<CreateCopyJobPanelProps> = ({
   const { load: loadItemLookup, ...items } = useLookup<FabricItem[]>();
   const { load: loadTableLookup, ...tables } = useLookup<OneLakeTable[]>();
   const connections = useLookup<FabricConnection[]>();
+  const [connectionUser, setConnectionUser] = useState<string>();
   const [workspace, setWorkspace] = useState<FabricWorkspace>();
   const [item, setItem] = useState<SourceItem>();
   const [table, setTable] = useState<OneLakeTable>();
@@ -313,9 +315,11 @@ export const CreateCopyJobPanel: React.FC<CreateCopyJobPanelProps> = ({
     [draft, loadTables, workspace],
   );
   const checkConnections = (authorize = false) =>
-    connections.load(async (signal) =>
-      listConnections(authorize ? await acquireToken("fabric", true) : await acquireToken("fabric"), signal),
-    );
+    connections.load(async (signal) => {
+      const token = authorize ? await acquireToken("fabric", true) : await acquireToken("fabric");
+      setConnectionUser(connectionUserName(token));
+      return listConnections(token, signal);
+    });
 
   useEffect(() => {
     const saved = draft?.source;
@@ -500,13 +504,19 @@ export const CreateCopyJobPanel: React.FC<CreateCopyJobPanelProps> = ({
     if (!eligibility.identityCanWrite) {
       changes.push({ icon: <ShieldKeyholeRegular />, text: t("reverseEtl.create.changeAccess") });
     }
-    const reusable = findReusableConnection(connections.value, target, accountName, eligibility.workspace.displayName);
+    const reusable = findReusableConnection(
+      connections.value,
+      target,
+      accountName,
+      eligibility.workspace.displayName,
+      connectionUser,
+    );
     changes.push({
       icon: <PlugConnectedRegular />,
       text: reusable
         ? t("reverseEtl.create.reuseConnection", { name: reusable.displayName })
         : t("reverseEtl.create.changeConnection", {
-            name: connectionName(accountName, eligibility.workspace.displayName),
+            name: connectionName(accountName, eligibility.workspace.displayName, connectionUser),
           }),
     });
     changes.push({ icon: <AddCircleRegular />, text: t("reverseEtl.create.changeCopyJob", { name: displayName }) });

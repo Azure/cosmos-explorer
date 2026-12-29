@@ -180,6 +180,46 @@ it("stops at a connection failure without starting subsequent operations", async
   expect(api.listJobInstances).not.toHaveBeenCalled();
 });
 
+const jwt = (claims: Record<string, unknown>) =>
+  `header.${btoa(JSON.stringify(claims)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")}.signature`;
+
+it("names a new connection after the signed-in user, since teammates' connections aren't visible", async () => {
+  token.mockResolvedValue(jwt({ upn: "ana@contoso.com" }));
+  jest.mocked(api.listConnections).mockResolvedValue([{ ...connection, path: "https://other.documents.azure.com/" }]);
+  await run();
+  expect(api.createCosmosConnection).toHaveBeenCalledWith(
+    expect.any(String),
+    "Cosmos DB acct · Finance · ana@contoso.com",
+    input.target.documentEndpoint,
+    "WorkspaceIdentity",
+    controller.signal,
+  );
+});
+
+it("reuses a teammate's connection that was shared with the user, preferring the user's own", async () => {
+  token.mockResolvedValue(jwt({ preferred_username: "ana@contoso.com" }));
+  const shared = {
+    ...connection,
+    id: "66666666-6666-6666-6666-666666666666",
+    displayName: "Cosmos DB acct · Finance · bo@contoso.com",
+  };
+  const own = {
+    ...connection,
+    id: "77777777-7777-7777-7777-777777777777",
+    displayName: "Cosmos DB acct · Finance · ana@contoso.com",
+  };
+  jest.mocked(api.listConnections).mockResolvedValue([shared, own]);
+  await run();
+  expect(api.createCosmosConnection).not.toHaveBeenCalled();
+  expect(JSON.stringify(jest.mocked(api.createCopyJob).mock.calls[0][4]?.content)).toContain(own.id);
+
+  jest.clearAllMocks();
+  jest.mocked(api.listConnections).mockResolvedValue([shared]);
+  await run();
+  expect(api.createCosmosConnection).not.toHaveBeenCalled();
+  expect(JSON.stringify(jest.mocked(api.createCopyJob).mock.calls[0][4]?.content)).toContain(shared.id);
+});
+
 it("rejects a name already used by a job with a different destination", async () => {
   jest.mocked(api.listItems).mockResolvedValue([job]);
   jest.mocked(api.getCopyJobDefinition).mockResolvedValue(jobDefinition("other"));

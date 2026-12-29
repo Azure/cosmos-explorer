@@ -60,9 +60,11 @@ No cap on the number of workspaces: rows appear as they are found, with a progre
 Cases the scan can't settle:
 
 - **The destination connection isn't visible to the user** (List Connections only returns connections the caller
-  has permission for), so the account can't be confirmed. If the database and container names match, the job is
-  listed in a separate group, "Destination account can't be confirmed", with the reason. These rows aren't counted
-  as duplicates.
+  has permission for), so the account can't be confirmed. The definition has the database and container names and
+  the connection ID, but not the account endpoint. If the database and container names match, the job is listed
+  with a "Destination account can't be confirmed" error in its Connection cell. The error shows the connection ID
+  for sharing requests, explains that the job may target a different account, and asks the user to request connection
+  access and then refresh. These rows aren't counted as duplicates.
 - **Get Copy Job Definition returns 202.** Fabric doesn't expose `Location` to the browser, so the definition can't
   be read ([getCopyJobDefinition](../src/Utils/ReverseEtlApi.ts)). The job is skipped, and a note under the table
   says "N copy jobs couldn't be checked", with **Retry**.
@@ -128,14 +130,17 @@ would also mean duplicating sharing, which Data Explorer has no other reason to 
 
 Connections Data Explorer creates:
 
-- **Name:** `Cosmos DB {account} · {workspace}` (Fabric allows up to 200 characters).
-- **Reuse:** a visible connection to this account that uses workspace identity and has this name is reused.
+- **Name:** `Cosmos DB {account} · {workspace} · {user}`, where `{user}` is the signed-in user's sign-in name from
+  the Fabric token, so connections created by different users don't collide (Fabric allows up to 200 characters).
+  If the token has no sign-in name, the `· {user}` part is omitted.
+- **Reuse:** a visible connection to this account that uses workspace identity and is named
+  `Cosmos DB {account} · {workspace}`, with or without a user suffix, is reused. The user's own connection is
+  preferred over one a teammate shared.
+- **Sharing:** reuse one connection per account and workspace where practical. The connection owner can grant
+  eligible teammates the **User** role in Fabric; workspace membership alone does not grant connection access.
 - **Not visible to this user:** a connection is visible only to the people it's shared with, so a teammate's
-  connection for the same account and workspace isn't found. Data Explorer creates a new one and, if Fabric rejects
-  the name as taken, adds a short suffix. Connections aren't shared automatically: that needs the connection role
-  APIs and more permissions, for little gain in v1.
-- Whether Fabric requires connection names to be unique is to be checked with the API checks pane before building
-  the suffix logic.
+  connection for the same account and workspace isn't found. Data Explorer creates the user's own connection, whose
+  name includes the user. Connections aren't shared automatically.
 
 ## 4. Create pane
 
@@ -345,10 +350,10 @@ aren't localized, and its tests are only quick smoke tests.
 | 13  | Refresh button; poll In Progress runs every 30 seconds (3.3).                                                                          |
 | 14  | Keep the API checks pane (section 7).                                                                                                  |
 | 15  | No connection manager in the tab: link to Fabric's Manage connections and gateways, and clean up on delete (3.5).                      |
-| 16  | Jobs whose connection the user can't see are listed in a separate "Destination account can't be confirmed" group (3.1).                |
+| 16  | Jobs whose connection the user can't see show a "Destination account can't be confirmed" error in their Connection cell (3.1).         |
 | 17  | Jobs whose definition can't be read are skipped, with a count and Retry (3.1).                                                         |
-| 18  | Reuse a visible connection; otherwise create one, with a suffix if the name is taken; don't share automatically (3.5).                 |
-| 19  | Connection name `Cosmos DB {account} · {workspace}` (3.5).                                                                             |
+| 18  | Reuse a visible connection; otherwise create one named after the user; don't share automatically (3.5).                                |
+| 19  | Connection name `Cosmos DB {account} · {workspace} · {user}` (3.5).                                                                    |
 | 20  | No cap on the workspace scan; rows appear progressively; List Connections cached (3.1).                                                |
 
 ## 9. Open questions
@@ -638,7 +643,7 @@ Goal: the entry point and the list of copy jobs (section 3). Scope:
   checks entry is renamed "Reverse ETL API checks" (D2).
 - A per-container "OneLake copy jobs" tab (new `CollectionTabKind`), opened or re-activated from the menu.
 - A table filled from the WI-2 scan as workspaces are checked: Name (link to Fabric), Workspace, Source, Connection,
-  Last run; the "Destination account can't be confirmed" group; the unreadable and failed-workspace notes with
+  Last run; the per-row "Destination account can't be confirmed" error; the unreadable and failed-workspace notes with
   Retry.
 - Toolbar: New copy job (wired in WI-7), Refresh, Manage connections (D8), Set test tokens in dev builds (D1).
 - Row actions: Run now and Cancel run (each re-reads only that row), Open in Fabric. Delete is WI-9.

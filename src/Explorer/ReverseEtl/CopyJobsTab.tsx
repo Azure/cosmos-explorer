@@ -18,6 +18,7 @@ import {
   MessageBar,
   MessageBarActions,
   MessageBarBody,
+  MessageBarTitle,
   makeStyles,
   mergeClasses,
   Spinner,
@@ -619,7 +620,7 @@ export const CopyJobsTab: React.FC<CopyJobsTabProps> = ({
     { className: styles.actionColumn, label: actionsLabel },
   ];
 
-  const renderTable = (entries: ListedJob[], showScan: boolean) => (
+  const jobsTable = (
     <Table className={styles.jobsTable} size="small">
       <TableHeader>
         <TableRow>
@@ -631,7 +632,7 @@ export const CopyJobsTab: React.FC<CopyJobsTabProps> = ({
         </TableRow>
       </TableHeader>
       <TableBody>
-        {entries.map(({ row, latest, busy }) => {
+        {jobs.map(({ row, latest, busy, unconfirmed }) => {
           const { workspace, job, sourceItem, summary, activity, connection } = row;
           const href = fabricLinks.copyJob(workspace.id, job.id);
           const itemId = sourceItem?.id ?? summary.sourceItemId;
@@ -663,7 +664,26 @@ export const CopyJobsTab: React.FC<CopyJobsTabProps> = ({
                   </div>
                 </div>
               </TableCell>
-              {renderLinkCell(connection && fabricLinks.connections(), connection?.displayName ?? "")}
+              {unconfirmed ? (
+                <TableCell className={styles.tableCell}>
+                  <MessageBar intent="error" layout="multiline">
+                    <MessageBarBody>
+                      <MessageBarTitle>{t("reverseEtl.copyJobs.unconfirmedTitle")}</MessageBarTitle>
+                      {t("reverseEtl.copyJobs.unconfirmedHint")}
+                      {summary.destinationConnectionId && (
+                        <div>
+                          {renderLink(
+                            fabricLinks.connections(),
+                            t("reverseEtl.copyJobs.connectionId", { id: summary.destinationConnectionId }),
+                          )}
+                        </div>
+                      )}
+                    </MessageBarBody>
+                  </MessageBar>
+                </TableCell>
+              ) : (
+                renderLinkCell(connection && fabricLinks.connections(), connection?.displayName ?? "")
+              )}
               <TableCell className={styles.tableCell}>
                 <div className={styles.lastRunCell}>
                   <Body1Strong>{lastRun.status}</Body1Strong>
@@ -710,7 +730,7 @@ export const CopyJobsTab: React.FC<CopyJobsTabProps> = ({
             </TableRow>
           );
         })}
-        {showScan && (
+        {scanning && (
           <TableRow>
             <TableCell colSpan={columns.length}>
               <Spinner
@@ -731,8 +751,6 @@ export const CopyJobsTab: React.FC<CopyJobsTabProps> = ({
     </Table>
   );
 
-  const unconfirmed = jobs.filter((job) => job.unconfirmed);
-  const confirmed = jobs.filter((job) => !job.unconfirmed);
   return (
     <CosmosFluentProvider style={{ padding: 16, overflow: "auto", height: "100%" }}>
       {draft?.source && (
@@ -841,14 +859,7 @@ export const CopyJobsTab: React.FC<CopyJobsTabProps> = ({
           )}
         </MessageBar>
       )}
-      {(scanning || confirmed.length > 0) && renderTable(confirmed, scanning)}
-      {unconfirmed.length > 0 && (
-        <>
-          <h3>{t("reverseEtl.copyJobs.unconfirmedTitle")}</h3>
-          <p>{t("reverseEtl.copyJobs.unconfirmedHint")}</p>
-          {renderTable(unconfirmed, false)}
-        </>
-      )}
+      {(scanning || jobs.length > 0) && jobsTable}
       {!scanning && !error && !jobs.length && (
         <div className={styles.emptyStateContainer}>
           <Card className={styles.emptyState} appearance="outline">
