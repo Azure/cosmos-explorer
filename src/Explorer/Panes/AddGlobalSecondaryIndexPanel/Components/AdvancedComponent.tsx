@@ -8,14 +8,12 @@ import * as TelemetryProcessor from "Shared/Telemetry/TelemetryProcessor";
 export interface AdvancedComponentProps {
   useHashV1: boolean;
   setUseHashV1: React.Dispatch<React.SetStateAction<boolean>>;
-  setSubPartitionKeys: React.Dispatch<React.SetStateAction<string[]>>;
 }
 export const AdvancedComponent = (props: AdvancedComponentProps): JSX.Element => {
-  const { useHashV1, setUseHashV1, setSubPartitionKeys } = props;
+  const { useHashV1, setUseHashV1 } = props;
 
   const useHashV1CheckboxOnChange = (isChecked: boolean): void => {
     setUseHashV1(isChecked);
-    setSubPartitionKeys([]);
   };
 
   return (

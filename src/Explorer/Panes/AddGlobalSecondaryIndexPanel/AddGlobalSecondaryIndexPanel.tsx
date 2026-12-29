@@ -32,7 +32,12 @@ import {
 import { AdvancedComponent } from "Explorer/Panes/AddGlobalSecondaryIndexPanel/Components/AdvancedComponent";
 import { AnalyticalStoreComponent } from "Explorer/Panes/AddGlobalSecondaryIndexPanel/Components/AnalyticalStoreComponent";
 import { FullTextSearchComponent } from "Explorer/Panes/AddGlobalSecondaryIndexPanel/Components/FullTextSearchComponent";
-import { PartitionKeyComponent } from "Explorer/Panes/AddGlobalSecondaryIndexPanel/Components/PartitionKeyComponent";
+import {
+  getGlobalSecondaryIndexPartitionKeyPaths,
+  GlobalSecondaryIndexIdPartitionKeyPath,
+  hasDuplicateIdPartitionKeyLevel,
+  PartitionKeyComponent,
+} from "Explorer/Panes/AddGlobalSecondaryIndexPanel/Components/PartitionKeyComponent";
 import { ThroughputComponent } from "Explorer/Panes/AddGlobalSecondaryIndexPanel/Components/ThroughputComponent";
 import { VectorSearchComponent } from "Explorer/Panes/AddGlobalSecondaryIndexPanel/Components/VectorSearchComponent";
 import { PanelFooterComponent } from "Explorer/Panes/PanelFooterComponent";
@@ -60,7 +65,10 @@ export const AddGlobalSecondaryIndexPanel = (props: AddGlobalSecondaryIndexPanel
   const [selectedSourceContainer, setSelectedSourceContainer] = useState<Collection>(sourceContainer);
   const [globalSecondaryIndexId, setGlobalSecondaryIndexId] = useState<string>();
   const [definition, setDefinition] = useState<string>();
-  const [partitionKey, setPartitionKey] = useState<string>(getPartitionKey());
+  const [partitionKey, setPartitionKey] = useState<string>(() => {
+    const defaultPartitionKey = getPartitionKey();
+    return defaultPartitionKey === GlobalSecondaryIndexIdPartitionKeyPath ? "" : defaultPartitionKey;
+  });
   const [subPartitionKeys, setSubPartitionKeys] = useState<string[]>([]);
   const [useHashV1, setUseHashV1] = useState<boolean>();
   const [enableDedicatedThroughput, setEnabledDedicatedThroughput] = useState<boolean>();
@@ -168,6 +176,15 @@ export const AddGlobalSecondaryIndexPanel = (props: AddGlobalSecondaryIndexPanel
       return false;
     }
 
+    if (
+      hasDuplicateIdPartitionKeyLevel(
+        getGlobalSecondaryIndexPartitionKeyPaths(partitionKey, subPartitionKeys, useHashV1),
+      )
+    ) {
+      setErrorMessage(t(Keys.panes.addGlobalSecondaryIndex.partitionKeyDuplicateIdError));
+      return false;
+    }
+
     if (globalSecondaryIndexThroughput > CollectionCreation.DefaultCollectionRUs100K && !isCostAcknowledged) {
       const errorMessage: string = t(Keys.panes.addCollection.acknowledgeSpendErrorMonthly);
       setErrorMessage(errorMessage);
@@ -203,17 +220,12 @@ export const AddGlobalSecondaryIndexPanel = (props: AddGlobalSecondaryIndexPanel
       definition: definition,
     };
 
-    const partitionKeyTrimmed: string = partitionKey.trim();
-
-    const partitionKeyVersion = useHashV1 ? undefined : 2;
-    const partitionKeyPaths: DataModels.PartitionKey = partitionKeyTrimmed
+    const partitionKeyPathList = getGlobalSecondaryIndexPartitionKeyPaths(partitionKey, subPartitionKeys, useHashV1);
+    const partitionKeyPaths: DataModels.PartitionKey = partitionKeyPathList[0]
       ? {
-          paths: [
-            partitionKeyTrimmed,
-            ...(userContext.apiType === "SQL" && subPartitionKeys.length > 0 ? subPartitionKeys : []),
-          ],
-          kind: userContext.apiType === "SQL" && subPartitionKeys.length > 0 ? "MultiHash" : "Hash",
-          version: partitionKeyVersion,
+          paths: partitionKeyPathList,
+          kind: partitionKeyPathList.length > 1 ? "MultiHash" : "Hash",
+          version: useHashV1 ? undefined : 2,
         }
       : undefined;
 
@@ -391,7 +403,7 @@ export const AddGlobalSecondaryIndexPanel = (props: AddGlobalSecondaryIndexPanel
               {...{ fullTextPolicy, setFullTextPolicy, setFullTextIndexes, setFullTextPolicyValidated }}
             />
           )}
-          <AdvancedComponent {...{ useHashV1, setUseHashV1, setSubPartitionKeys }} />
+          <AdvancedComponent {...{ useHashV1, setUseHashV1 }} />
         </Stack>
       </div>
       <PanelFooterComponent buttonLabel={t(Keys.common.ok)} isButtonDisabled={isThroughputCapExceeded} />
