@@ -113,7 +113,8 @@
     "@octokit/request": "8.4.1",
     "prismjs": "1.30.0",
     "sanitize-html": "2.17.0",
-    "@types/react-redux": "7.1.7"
+    "@types/react-redux": "7.1.7",
+    "websocket-driver": "0.8.3"
   },
   "devDependencies": {
     "@babel/core": "7.29.6",
