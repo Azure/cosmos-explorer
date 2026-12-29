@@ -48,6 +48,7 @@ import { JobInstance, cancelJobInstance, listJobInstances, runCopyJob } from "Ut
 import { useSidePanel } from "hooks/useSidePanel";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import AddIcon from "../../../images/Add.svg";
+import ExternalLinkIcon from "../../../images/Link_blue.svg";
 import RefreshIcon from "../../../images/refresh-cosmos.svg";
 
 interface ListedJob {
@@ -64,16 +65,6 @@ interface PendingRunRetry {
 }
 
 const useStyles = makeStyles({
-  manageConnections: {
-    display: "flex",
-    justifyContent: "flex-end",
-    marginBottom: tokens.spacingVerticalM,
-  },
-  externalLink: {
-    alignItems: "center",
-    display: "inline-flex",
-    gap: tokens.spacingHorizontalXS,
-  },
   unfinishedMessage: {
     marginBottom: tokens.spacingVerticalL,
     marginTop: tokens.spacingVerticalL,
@@ -550,6 +541,14 @@ export const CopyJobsTab: React.FC<CopyJobsTabProps> = ({
         ariaLabel: t("common.refresh"),
         hasPopup: false,
       },
+      {
+        iconSrc: ExternalLinkIcon,
+        iconAlt: t("reverseEtl.copyJobs.manageConnections"),
+        onCommandClick: () => window.open(fabricLinks.connections(), "_blank", "noopener,noreferrer"),
+        commandButtonLabel: t("reverseEtl.copyJobs.manageConnections"),
+        ariaLabel: t("reverseEtl.copyJobs.manageConnections"),
+        hasPopup: false,
+      },
     ]);
     return () => onCommandBarButtonsChange?.([]);
   }, [onCommandBarButtonsChange, refresh, startCopyJob]);
@@ -670,14 +669,6 @@ export const CopyJobsTab: React.FC<CopyJobsTabProps> = ({
                     <MessageBarBody>
                       <MessageBarTitle>{t("reverseEtl.copyJobs.unconfirmedTitle")}</MessageBarTitle>
                       {t("reverseEtl.copyJobs.unconfirmedHint")}
-                      {summary.destinationConnectionId && (
-                        <div>
-                          {renderLink(
-                            fabricLinks.connections(),
-                            t("reverseEtl.copyJobs.connectionId", { id: summary.destinationConnectionId }),
-                          )}
-                        </div>
-                      )}
                     </MessageBarBody>
                   </MessageBar>
                 </TableCell>
@@ -697,23 +688,27 @@ export const CopyJobsTab: React.FC<CopyJobsTabProps> = ({
                   </MenuTrigger>
                   <MenuPopover>
                     <MenuList>
-                      <MenuItem
-                        disabled={
-                          busy ||
-                          latest?.status === "Queued" ||
-                          latest?.status === "NotStarted" ||
-                          latest?.status === "InProgress"
-                        }
-                        onClick={() => runOrCancel(row)}
-                      >
-                        {t("reverseEtl.copyJobs.runNow")}
-                      </MenuItem>
-                      <MenuItem
-                        disabled={busy || (latest?.status !== "NotStarted" && latest?.status !== "InProgress")}
-                        onClick={() => latest && runOrCancel(row, latest.id)}
-                      >
-                        {t("reverseEtl.copyJobs.cancelRun")}
-                      </MenuItem>
+                      {!unconfirmed && (
+                        <MenuItem
+                          disabled={
+                            busy ||
+                            latest?.status === "Queued" ||
+                            latest?.status === "NotStarted" ||
+                            latest?.status === "InProgress"
+                          }
+                          onClick={() => runOrCancel(row)}
+                        >
+                          {t("reverseEtl.copyJobs.runNow")}
+                        </MenuItem>
+                      )}
+                      {!unconfirmed && (
+                        <MenuItem
+                          disabled={busy || (latest?.status !== "NotStarted" && latest?.status !== "InProgress")}
+                          onClick={() => latest && runOrCancel(row, latest.id)}
+                        >
+                          {t("reverseEtl.copyJobs.cancelRun")}
+                        </MenuItem>
+                      )}
                       <MenuItemLink
                         href={href}
                         target="_blank"
@@ -722,7 +717,7 @@ export const CopyJobsTab: React.FC<CopyJobsTabProps> = ({
                       >
                         {t("reverseEtl.copyJobs.openInFabric")}
                       </MenuItemLink>
-                      <MenuItem onClick={() => setDeleteRow(row)}>{t("common.delete")}</MenuItem>
+                      {!unconfirmed && <MenuItem onClick={() => setDeleteRow(row)}>{t("common.delete")}</MenuItem>}
                     </MenuList>
                   </MenuPopover>
                 </Menu>
@@ -783,17 +778,6 @@ export const CopyJobsTab: React.FC<CopyJobsTabProps> = ({
           </MessageBarActions>
         </MessageBar>
       )}
-      <div className={styles.manageConnections}>
-        <Link
-          className={styles.externalLink}
-          href={fabricLinks.connections()}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          {t("reverseEtl.copyJobs.manageConnections")}
-          <OpenRegular aria-hidden />
-        </Link>
-      </div>
       {deleteRow && (
         <DeleteCopyJobDialog
           row={deleteRow}

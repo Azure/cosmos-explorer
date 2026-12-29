@@ -61,10 +61,12 @@ Cases the scan can't settle:
 
 - **The destination connection isn't visible to the user** (List Connections only returns connections the caller
   has permission for), so the account can't be confirmed. The definition has the database and container names and
-  the connection ID, but not the account endpoint. If the database and container names match, the job is listed
-  with a "Destination account can't be confirmed" error in its Connection cell. The error shows the connection ID
-  for sharing requests, explains that the job may target a different account, and asks the user to request connection
-  access and then refresh. These rows aren't counted as duplicates.
+  the connection ID, but not its name or the account endpoint. Since Get Connection also requires connection
+  permission, the name can't be resolved for an inaccessible connection. If database and container names match, the
+  job is listed with a "Destination account can't be confirmed" error in its Connection cell. The error asks the user
+  to request access; the Manage connections toolbar button opens Fabric's connections list to find and share it.
+  Only Open in Fabric is available for the row; Run, Cancel and Delete are hidden. These rows aren't counted as
+  duplicates.
 - **Get Copy Job Definition returns 202.** Fabric doesn't expose `Location` to the browser, so the definition can't
   be read ([getCopyJobDefinition](../src/Utils/ReverseEtlApi.ts)). The job is skipped, and a note under the table
   says "N copy jobs couldn't be checked", with **Retry**.
@@ -79,10 +81,11 @@ Columns:
 - Connection
 - Last run: status, start and end time; **Never run** when there is none
 
-Row actions (overflow menu): Run now, Cancel run, Open in Fabric, Delete. No in-app editing in v1; changes go
-through Open in Fabric.
+Row actions (overflow menu): Run now, Cancel run, Open in Fabric, Delete. When the destination account is
+unconfirmed, only Open in Fabric is available; running, cancelling and deleting the job are hidden because the
+destination can't be verified. No in-app editing in v1; changes go through Open in Fabric.
 
-Toolbar: **New copy job**, **Refresh**.
+Toolbar: **New copy job**, **Refresh**, **Manage connections in Fabric**.
 
 Banner above the table, when this browser has an unfinished draft for this container (section 5.4):
 
@@ -124,9 +127,10 @@ Data Explorer doesn't list or delete connections in the tab. Fabric already prov
 ([data source management](https://learn.microsoft.com/fabric/data-factory/data-source-management)). Duplicating it
 would also mean duplicating sharing, which Data Explorer has no other reason to build. Instead:
 
-- The table shows each job's connection.
+- The table shows each job's connection when it is visible to the user. For an inaccessible connection, the name
+  can't be retrieved; the row explains that the name and destination account are unconfirmed.
 - Delete cleans up a connection no copy job uses any more (3.4), which covers the connections Data Explorer creates.
-- A **Manage connections** link opens the Fabric page.
+- A **Manage connections in Fabric** toolbar button opens the Fabric connections list.
 
 Connections Data Explorer creates:
 

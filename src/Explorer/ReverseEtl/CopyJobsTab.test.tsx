@@ -3,32 +3,19 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { CommandButtonComponentProps } from "Explorer/Controls/CommandButton/CommandButtonComponent";
 import { CopyJobsTab } from "Explorer/ReverseEtl/CopyJobsTab";
 import { CopyJobDraftV1, discardDraft, loadDraft } from "Explorer/ReverseEtl/copyJobDraft";
-import { CopyJobRow, CopyJobScanEvent, readWorkspaceCopyJobs, scanCopyJobs } from "Explorer/ReverseEtl/copyJobScan";
+import { CopyJobRow, CopyJobScanEvent, scanCopyJobs } from "Explorer/ReverseEtl/copyJobScan";
 import { FabricAuthenticationRequiredError, acquireToken } from "Utils/FabricWorkspaces";
-import {
-  cancelJobInstance,
-  deleteCopyJob,
-  getWorkspaceIdentity,
-  listJobInstances,
-  runCopyJob,
-} from "Utils/ReverseEtlApi";
-import { getRoleAssignmentPermissions, removeContainerAccess } from "Utils/ReverseEtlCosmosAccess";
+import { cancelJobInstance, listJobInstances, runCopyJob } from "Utils/ReverseEtlApi";
 import { logConsoleError } from "Utils/NotificationConsoleUtils";
 import { useSidePanel } from "hooks/useSidePanel";
 import React from "react";
 
-jest.mock("Explorer/ReverseEtl/copyJobScan", () => ({ scanCopyJobs: jest.fn(), readWorkspaceCopyJobs: jest.fn() }));
+jest.mock("Explorer/ReverseEtl/copyJobScan", () => ({ scanCopyJobs: jest.fn() }));
 jest.mock("Explorer/ReverseEtl/copyJobDraft", () => ({ loadDraft: jest.fn(), discardDraft: jest.fn() }));
 jest.mock("Utils/ReverseEtlApi", () => ({
   listJobInstances: jest.fn(),
   runCopyJob: jest.fn(),
   cancelJobInstance: jest.fn(),
-  deleteCopyJob: jest.fn(),
-  getWorkspaceIdentity: jest.fn(),
-}));
-jest.mock("Utils/ReverseEtlCosmosAccess", () => ({
-  getRoleAssignmentPermissions: jest.fn(),
-  removeContainerAccess: jest.fn(),
 }));
 jest.mock("Utils/FabricWorkspaces", () => ({
   ...jest.requireActual("Utils/FabricWorkspaces"),
@@ -87,6 +74,7 @@ const renderTab = (autoOpenDraft = true) => {
               onClick={(event) => button.onCommandClick?.(event)}
               disabled={button.disabled}
             >
+              {button.iconSrc && <img src={button.iconSrc} alt="" />}
               {button.commandButtonLabel}
             </button>
           ))}
@@ -115,7 +103,6 @@ beforeEach(() => {
   jest.mocked(listJobInstances).mockReset();
   jest.mocked(acquireToken).mockReset();
   jest.mocked(loadDraft).mockReset();
-  jest.mocked(removeContainerAccess).mockReset();
   mockOpenSidePanel.mockReset();
   mockOpenSidePanel.mockImplementation(openSidePanel);
   useSidePanel.setState({ isOpen: false, openSidePanel: mockOpenSidePanel });
@@ -310,9 +297,13 @@ it("links to Fabric and displays each matching job with its latest run", async (
   expect(await daily.findByText("Completed")).toBeVisible();
   expect(daily.getByText(`${new Date(start).toLocaleString()} – ${new Date(end).toLocaleString()}`)).toBeVisible();
   expect(within(screen.getByRole("row", { name: /Weekly orders/ })).getByText("Not Started")).toBeVisible();
-  const manage = screen.getByRole("link", { name: "Manage connections in Fabric" });
-  expect(manage).toHaveAttribute("href", fabricUrl("/groups/me/gateways"));
-  expect(manage.querySelector("svg")).toBeInTheDocument();
+  const manage = screen.getByRole("button", { name: "Manage connections in Fabric" });
+  expect(screen.getByRole("toolbar", { name: "Data Explorer" })).toContainElement(manage);
+  expect(manage.querySelector("img")).toBeInTheDocument();
+  const open = jest.spyOn(window, "open").mockImplementation(() => null);
+  fireEvent.click(manage);
+  expect(open).toHaveBeenCalledWith(fabricUrl("/groups/me/gateways"), "_blank", "noopener,noreferrer");
+  open.mockRestore();
   expect(screen.getByRole("button", { name: "New copy job" })).toBeEnabled();
   expect(screen.queryByText("Set test tokens")).not.toBeInTheDocument();
   expect(screen.getByRole("toolbar", { name: "Data Explorer" })).toContainElement(
@@ -354,12 +345,9 @@ it("shows the account confirmation error only in the affected row and offers ret
   expect(confirmed.queryByRole("group", { name: "Destination account can't be confirmed" })).not.toBeInTheDocument();
   expect(
     within(errorMessage).getByText(
-      "The database and container names match, but this job may target a different account. Ask the connection owner to share the connection in Fabric, then refresh.",
+      "This job uses a Fabric connection you can't access, so its name and destination account can't be confirmed. Ask the connection owner to share it, then refresh.",
     ),
   ).toBeVisible();
-  expect(
-    within(errorMessage).getByRole("link", { name: "Connection ID: 33333333-3333-3333-3333-333333333333" }),
-  ).toHaveAttribute("href", "https://app.fabric.microsoft.com/groups/me/gateways?experience=fabric-developer");
   expect(unconfirmed.getByRole("link", { name: "Daily orders" })).toBeVisible();
   expect(unconfirmed.getByRole("link", { name: "source" })).toBeVisible();
   expect(unconfirmed.getByRole("link", { name: "dbo.orders" })).toBeVisible();
@@ -491,27 +479,19 @@ it("polls an in-progress copy job every 30 seconds until it finishes", async () 
   }
 });
 
-it("removes the deleted unconfirmed row and reports a cleanup failure without rescanning", async () => {
-  scriptScan({ kind: "match", row }, { kind: "unconfirmed", row: { ...secondRow, connection: undefined } });
-  jest.mocked(readWorkspaceCopyJobs).mockResolvedValue([]);
-  jest.mocked(getWorkspaceIdentity).mockResolvedValue({ applicationId: "app", servicePrincipalId: "principal" });
-  jest.mocked(getRoleAssignmentPermissions).mockResolvedValue({ canCreate: false, canDelete: true });
-  jest.mocked(removeContainerAccess).mockRejectedValueOnce(new Error("Access removal failed"));
+it("keeps run, cancel, and delete actions unavailable when the destination is unconfirmed", async () => {
+  scriptScan({ kind: "unconfirmed", row: { ...secondRow, connection: undefined } });
   renderTab();
   const unconfirmed = within(await screen.findByRole("row", { name: /Weekly orders/ }));
   await unconfirmed.findByText("Never run");
   fireEvent.click(unconfirmed.getByRole("button", { name: "Actions" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
-  const dialog = within(screen.getByRole("dialog", { name: "Delete copy job" }));
-  fireEvent.click(await dialog.findByLabelText(/Also remove workspace/));
-  fireEvent.click(dialog.getByRole("button", { name: "Delete" }));
-  expect(await screen.findByText("Access removal failed")).toBeVisible();
-  expect(deleteCopyJob).toHaveBeenCalledWith("token", "workspace", "weekly", expect.anything());
-  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  expect(screen.queryByText("Weekly orders")).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Refresh" })).toHaveFocus();
-  expect(await screen.findByRole("link", { name: "Daily orders" })).toBeVisible();
-  expect(scanCopyJobs).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("menuitem", { name: "Open in Fabric" })).toHaveAttribute(
+    "href",
+    "https://app.fabric.microsoft.com/groups/workspace/copyjobs/weekly?experience=fabric-developer",
+  );
+  expect(screen.queryByRole("menuitem", { name: "Run now" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("menuitem", { name: "Cancel run" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("menuitem", { name: "Delete" })).not.toBeInTheDocument();
 }, 30000);
 
 it("shows rows during the scan and aborts the old scan on Refresh and on unmount", async () => {
