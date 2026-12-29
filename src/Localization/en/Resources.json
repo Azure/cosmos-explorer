@@ -1,5 +1,6 @@
 {
   "common": {
+    "missingAccountCredentials": "Data Explorer couldn't find usable credentials for this request. Check your authentication settings and account permissions.",
     "ok": "OK",
     "cancel": "Cancel",
     "close": "Close",
