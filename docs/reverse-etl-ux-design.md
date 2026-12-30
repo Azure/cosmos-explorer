@@ -78,7 +78,8 @@ Columns:
 - CopyJob (link: open in Fabric)
 - Workspace
 - Source: item / schema.table
-- Connection
+- Connection: **Name** (link to Fabric connections), **Authentication** (for example, Workspace identity), and
+  **Your access** (the signed-in user's connection role, for example Owner or User). Fields Fabric doesn't return are omitted.
 - Last run: separate **Status**, **Start**, **End**, and **Duration** lines (for example, `1 min 44s`).
   Runs without an end time omit **End** and **Duration**; jobs without a run show **Never run** as their status.
 

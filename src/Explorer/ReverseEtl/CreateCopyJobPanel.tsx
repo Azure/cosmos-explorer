@@ -20,6 +20,7 @@ import {
   MessageBarBody,
   Option,
   Spinner,
+  Subtitle2,
   Switch,
   Table,
   TableBody,
@@ -39,17 +40,13 @@ import {
   CheckmarkCircleFilled,
   CircleHintFilled,
   CircleRegular,
-  DatabaseRegular,
-  DocumentTableRegular,
   EditRegular,
   ErrorCircleFilled,
   OpenRegular,
   PersonKeyRegular,
   PlayRegular,
   PlugConnectedRegular,
-  SettingsRegular,
   ShieldKeyholeRegular,
-  WrenchRegular,
 } from "@fluentui/react-icons";
 import { CosmosFluentProvider } from "Explorer/Theme/ThemeUtil";
 import { t } from "Localization/t";
@@ -689,9 +686,9 @@ export const CreateCopyJobPanel: React.FC<CreateCopyJobPanelProps> = ({
       ))}
     </div>
   );
-  const reviewCard = (icon: JSX.Element, title: string, body: React.ReactNode, action?: JSX.Element) => (
+  const reviewCard = (title: string, body: React.ReactNode, action?: JSX.Element) => (
     <Card appearance="filled-alternative" size="small">
-      <CardHeader image={icon} header={<Body1Strong>{title}</Body1Strong>} action={action} />
+      <CardHeader header={<Subtitle2>{title}</Subtitle2>} action={action} />
       {body}
     </Card>
   );
@@ -871,7 +868,6 @@ export const CreateCopyJobPanel: React.FC<CreateCopyJobPanelProps> = ({
         item &&
         table &&
         reviewCard(
-          <DocumentTableRegular />,
           t("reverseEtl.copyJobs.source"),
           renderDetails([
             [
@@ -890,7 +886,6 @@ export const CreateCopyJobPanel: React.FC<CreateCopyJobPanelProps> = ({
           iconButton(<EditRegular />, t("reverseEtl.create.editSource"), () => moveTo(0), busy),
         )}
       {reviewCard(
-        <DatabaseRegular />,
         t("reverseEtl.create.destination"),
         renderDetails([
           [t("reverseEtl.create.account"), accountName],
@@ -899,7 +894,6 @@ export const CreateCopyJobPanel: React.FC<CreateCopyJobPanelProps> = ({
         ]),
       )}
       {reviewCard(
-        <SettingsRegular />,
         t("reverseEtl.create.stepJob"),
         renderDetails([
           [t("reverseEtl.create.jobName"), displayName],
@@ -912,7 +906,6 @@ export const CreateCopyJobPanel: React.FC<CreateCopyJobPanelProps> = ({
       )}
       {connections.value &&
         reviewCard(
-          <WrenchRegular />,
           t("reverseEtl.create.changes"),
           <div className={styles.stack}>
             {changes.map(({ icon, text }) => (

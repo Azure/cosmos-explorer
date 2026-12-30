@@ -378,6 +378,10 @@ it("shows the account confirmation error only in the affected row and offers ret
       "This job uses a Fabric connection you can't access, so its name and destination account can't be confirmed. Ask the connection owner to share it, then refresh.",
     ),
   ).toBeVisible();
+  expect(within(errorMessage).getByRole("link", { name: "Manage connections in Fabric" })).toHaveAttribute(
+    "href",
+    "https://app.fabric.microsoft.com/groups/me/gateways?experience=fabric-developer",
+  );
   expect(unconfirmed.getByRole("link", { name: "Daily orders" })).toBeVisible();
   expect(unconfirmed.getByRole("link", { name: "source" })).toBeVisible();
   expect(unconfirmed.getByRole("link", { name: "dbo.orders" })).toBeVisible();

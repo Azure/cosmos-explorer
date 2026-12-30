@@ -658,6 +658,12 @@ export const CopyJobsTab: React.FC<CopyJobsTabProps> = ({
       <span>{value}</span>
     </div>
   );
+  const manageConnectionsLink = (
+    <Link className={styles.externalLink} href={fabricLinks.connections()} target="_blank" rel="noopener noreferrer">
+      {t("reverseEtl.copyJobs.manageConnections")}
+      <OpenRegular aria-hidden />
+    </Link>
+  );
   const columns = [
     { label: t("reverseEtl.copyJobs.name") },
     { label: t("reverseEtl.copyJobs.sourceInFabric") },
@@ -713,7 +719,7 @@ export const CopyJobsTab: React.FC<CopyJobsTabProps> = ({
                   <MessageBar intent="error" layout="multiline">
                     <MessageBarBody>
                       <MessageBarTitle>{t("reverseEtl.copyJobs.unconfirmedTitle")}</MessageBarTitle>
-                      {t("reverseEtl.copyJobs.unconfirmedHint")}
+                      {t("reverseEtl.copyJobs.unconfirmedHint")} {manageConnectionsLink}
                     </MessageBarBody>
                   </MessageBar>
                 </TableCell>
@@ -925,17 +931,7 @@ export const CopyJobsTab: React.FC<CopyJobsTabProps> = ({
           </Card>
         </div>
       )}
-      <div className={styles.manageConnections}>
-        <Link
-          className={styles.externalLink}
-          href={fabricLinks.connections()}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          {t("reverseEtl.copyJobs.manageConnections")}
-          <OpenRegular aria-hidden />
-        </Link>
-      </div>
+      <div className={styles.manageConnections}>{manageConnectionsLink}</div>
       {unreadable > 0 && (
         <p>
           {t("reverseEtl.copyJobs.unreadable", { count: unreadable })}{" "}
