@@ -194,7 +194,7 @@ export const ReverseEtlHomeButton: React.FC<ReverseEtlHomeButtonProps> = ({
                       href="#"
                       aria-disabled={!selectedDatabase}
                       tabIndex={selectedDatabase ? 0 : -1}
-                      onClick={(event) => {
+                      onClick={(event: React.MouseEvent) => {
                         event.preventDefault();
                         if (selectedDatabase) {
                           closePicker();
