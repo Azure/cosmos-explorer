@@ -94,66 +94,18 @@ const openExplorer = async (page: Page, enabled: boolean) => {
   return { explorer, containerNode };
 };
 
-test("opens, fetches, and closes Reverse ETL from the container menu", async ({ page }) => {
+test("shows only the production Reverse ETL entry when the feature is enabled", async ({ page }) => {
   const { explorer, containerNode } = await openExplorer(page, true);
   await containerNode.hover();
   const menuButton = containerNode.getByRole("button", { name: "More options", exact: true });
   await menuButton.click();
-  await explorer.getByRole("menuitem", { name: "Reverse ETL API checks", exact: true }).click();
-
-  const pane = explorer.getByRole("dialog", { name: "Reverse ETL API checks", exact: true });
-  const heading = pane.getByRole("heading", { name: "Reverse ETL API checks", exact: true });
-  await expect(heading).toBeVisible();
-  await expect(pane.getByText(`Destination: ${databaseId} / ${containerId}`)).toBeVisible();
-  const listWorkspaces = pane.getByRole("button", { name: "List workspaces", exact: true });
-  await listWorkspaces.click();
-  // This mock host deliberately supplies no Entra identity. No real consent or cloud access is required.
-  await expect(pane.getByRole("alert")).toContainText("could not be identified");
-  await expect(listWorkspaces).toBeEnabled();
-  await pane.getByRole("button", { name: "Close", exact: true }).click();
-  await expect(heading).toBeHidden();
-  await expect(containerNode).toBeFocused();
+  await expect(explorer.getByRole("menuitem", { name: "Copy data from Fabric OneLake", exact: true })).toBeVisible();
+  await expect(explorer.getByRole("menuitem", { name: "Reverse ETL API checks", exact: true })).toHaveCount(0);
 });
 
 test("does not show Reverse ETL without the feature flag", async ({ page }) => {
   const { explorer, containerNode } = await openExplorer(page, false);
   await containerNode.click({ button: "right" });
   await expect(explorer.getByRole("menu").getByRole("menuitem", { name: "New SQL Query", exact: true })).toBeVisible();
-  await expect(explorer.getByRole("menuitem", { name: "Reverse ETL API checks", exact: true })).toHaveCount(0);
   await expect(explorer.getByRole("menuitem", { name: "Copy data from Fabric OneLake", exact: true })).toHaveCount(0);
-});
-
-test("selects a workspace from the dropdown inside the side panel", async ({ page }) => {
-  const { explorer, containerNode } = await openExplorer(page, true);
-  // The dev server builds in development mode, which offers the test-token field; the token is a dummy.
-  const base64Url = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
-  const claims = { aud: "https://api.fabric.microsoft.com", exp: Math.floor(Date.now() / 1000) + 3600 };
-  const fakeToken = `${base64Url({ alg: "none" })}.${base64Url(claims)}.signature`;
-  await page.route("https://api.fabric.microsoft.com/v1/workspaces", (route) =>
-    route.fulfill({
-      headers: { "Access-Control-Allow-Origin": "*" },
-      json: {
-        value: [
-          { id: "11111111-1111-1111-1111-111111111111", displayName: "Analytics" },
-          { id: "22222222-2222-2222-2222-222222222222", displayName: "Finance" },
-        ],
-      },
-    }),
-  );
-
-  await containerNode.hover();
-  await containerNode.getByRole("button", { name: "More options", exact: true }).click();
-  await explorer.getByRole("menuitem", { name: "Reverse ETL API checks", exact: true }).click();
-  const pane = explorer.getByRole("dialog", { name: "Reverse ETL API checks", exact: true });
-  await pane.getByLabel("Fabric API token").fill(fakeToken);
-  await pane.getByRole("button", { name: "Use token" }).first().click();
-
-  await pane.getByRole("button", { name: "List workspaces", exact: true }).click();
-  await expect(pane.getByText("2 workspaces")).toBeVisible();
-  const workspace = pane.getByRole("combobox", { name: "Workspace" });
-  await workspace.click();
-  await explorer.getByRole("option", { name: "Finance" }).click();
-  await expect(workspace).toHaveText("Finance");
-  await expect(pane.getByRole("button", { name: "List items", exact: true })).toBeEnabled();
-  await expect(pane.getByRole("heading", { name: "Reverse ETL API checks", exact: true })).toBeVisible();
 });

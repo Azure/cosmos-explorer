@@ -23,14 +23,13 @@ Azure Cosmos DB container. APIs, permissions and the credential decision are in
 - **Run status polling:** status is read when the tab opens and on Refresh. After a run reaches In Progress, its
   row is refreshed every 30 seconds until the run finishes.
 - **Scheduling:** in the spec, but in a later phase. v1 adds extension points only. See section 6.
-- **API checks pane:** the internal prototype pane stays, for testing Fabric APIs. See section 7.
 
 ## 2. Review of the Loop design
 
 | Loop design                                                                     | Change                                                                                                                                                                                                                                                                                                                                                                                                               |
 | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Right pane, workflow performed vertically                                       | Keep the pane, but show one step at a time. The flow has dependent pickers, privileged writes and long-running operations; a single scrolling form shows controls before their prerequisites exist and makes failures hard to locate.                                                                                                                                                                                |
-| Input the 2 test tokens as the first step                                       | Not a step. Test tokens stay in the internal API checks pane (section 7). The production flow acquires tokens silently and only prompts when interactive sign-in is required.                                                                                                                                                                                                                                        |
+| Input the 2 test tokens as the first step                                       | Not a step. The production flow acquires tokens silently and only prompts when interactive sign-in is required.                                                                                                                                                                                                                                                                                                      |
 | If a connection exists, check whether it can write to the container             | A connection holds no permission of its own: with workspace identity, Fabric authenticates as the identity of the workspace that runs the job. Always check the selected workspace's identity on the container, whether or not a connection exists.                                                                                                                                                                  |
 | Reuse any connection to the account                                             | Reuse only a connection created for the same account **and** workspace. Fabric warns that workspace identity connections reused in other workspaces "might not work" ([considerations and limitations](https://learn.microsoft.com/fabric/security/workspace-identity-authenticate#considerations-and-limitations)). Today [isConnectionForAccount](../src/Utils/ReverseEtlApi.ts) matches on the account host only. |
 | Ask the user to choose User OAuth2 or Workspace Identity; OAuth2 stops the flow | No choice in v1. Workspace identity is the only credential that works for Cosmos DB connections today (`OAuthNotSupportedForConnection`). Add the choice when OAuth2 ships.                                                                                                                                                                                                                                          |
@@ -330,12 +329,10 @@ In the spec, not in v1. v1 shows no schedule controls, disabled or otherwise. Ex
 - Create and Update Item Schedule need `Item.Execute.All` and `Item.ReadWrite.All`
   ([FPA plan, section 3](./reverse-etl-fabric-fpa-plan.md#3-api-inventory-and-required-delegated-scopes)).
 
-## 7. API checks pane
+## 7. Retired API checks pane
 
-The internal pane ([ReverseEtlPanel.tsx](../src/Explorer/Panes/ReverseEtlPanel.tsx),
-[ReverseEtlApiChecks.tsx](../src/Explorer/Panes/ReverseEtlApiChecks.tsx)) stays for now, next to the production UI,
-to test Fabric and OneLake APIs with test tokens. It will be removed once the production UI ships: its strings
-aren't localized, and its tests are only quick smoke tests.
+The internal API checks pane and its menu item have been removed. Use **Copy data from Fabric OneLake**
+from the container menu to open the production UI, which uses Microsoft Entra sign-in.
 
 ## 8. Decisions
 
@@ -354,7 +351,7 @@ aren't localized, and its tests are only quick smoke tests.
 | 11  | Delete removes the job; offers to delete the connection and remove the identity's container access when no other job needs them (3.4). |
 | 12  | No in-app editing in v1 (3.2).                                                                                                         |
 | 13  | Refresh button; poll In Progress runs every 30 seconds (3.3).                                                                          |
-| 14  | Keep the API checks pane (section 7).                                                                                                  |
+| 14  | Remove the prototype API checks pane (section 7).                                                                                      |
 | 15  | No connection manager in the tab: link to Fabric's Manage connections and gateways, and clean up on delete (3.5).                      |
 | 16  | Jobs whose connection the user can't see show a "Destination account can't be confirmed" error in their Connection cell (3.1).         |
 | 17  | Jobs whose definition can't be read are skipped, with a count and Retry (3.1).                                                         |
@@ -746,8 +743,7 @@ All nine work items are committed on `users/languy/reverse-etl` (not pushed). Th
 ### Not yet verified in a running Explorer
 
 Every Fabric and ARM call is mocked in the unit tests. Try with the `/dev-server` skill and
-`?feature.enableReverseEtl=true`; first open **Reverse ETL API checks** and set the Fabric and Storage test tokens
-(production tokens fail with AADSTS65002 until preauthorization lands). Then, from a container's menu:
+`?feature.enableReverseEtl=true` and sign in with Microsoft Entra ID. Then, from a container's menu:
 
 1. **Copy data from Fabric OneLake:** the tab opens, rows appear, Run now, Cancel run and Open in Fabric work;
    opening it again for the same container switches to the existing tab.
