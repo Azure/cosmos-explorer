@@ -9,16 +9,19 @@ import React from "react";
 
 interface ReverseEtlCopyJobsTabOptions extends ViewModels.TabOptions {
   autoOpenDraft?: boolean;
+  openNewJobOnMount?: boolean;
 }
 
 export class ReverseEtlCopyJobsTab extends TabsBase {
   private commandBarButtons: CommandButtonComponentProps[] = [];
   private readonly autoOpenDraft: boolean;
+  private readonly openNewJobOnMount: boolean;
   protected persistedState: OpenCollectionTab;
 
   constructor(options: ReverseEtlCopyJobsTabOptions) {
     super(options);
     this.autoOpenDraft = options.autoOpenDraft ?? true;
+    this.openNewJobOnMount = options.openNewJobOnMount ?? false;
     this.persistedState = {
       actionType: ActionType.OpenCollectionTab,
       tabKind: TabKind.ReverseEtlCopyJobs,
@@ -33,6 +36,7 @@ export class ReverseEtlCopyJobsTab extends TabsBase {
         databaseId={this.collection.databaseId}
         containerId={this.collection.id()}
         autoOpenDraft={this.autoOpenDraft}
+        openNewJobOnMount={this.openNewJobOnMount}
         onCommandBarButtonsChange={this.setCommandBarButtons}
       />
     );
@@ -50,7 +54,7 @@ export class ReverseEtlCopyJobsTab extends TabsBase {
 
 export const openReverseEtlCopyJobsTab = (
   collection: ViewModels.Collection,
-  options?: { autoOpenDraft?: boolean },
+  options?: Pick<ReverseEtlCopyJobsTabOptions, "autoOpenDraft" | "openNewJobOnMount">,
 ): void => {
   const { getTabs, activateTab, activateNewTab } = useTabs.getState();
   const tabKind = ViewModels.CollectionTabKind.ReverseEtlCopyJobs;
@@ -71,7 +75,7 @@ export const openReverseEtlCopyJobsTab = (
       collection,
       node: collection,
       tabPath: `${collection.databaseId}>${collection.id()}>${title}`,
-      autoOpenDraft: options?.autoOpenDraft,
+      ...options,
     }),
   );
 };

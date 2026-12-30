@@ -8,11 +8,15 @@ import {
   DialogTitle,
   Dropdown,
   Field,
+  Link,
+  Listbox,
+  makeStyles,
   MessageBar,
   MessageBarBody,
   Option,
   Spinner,
   Text,
+  tokens,
 } from "@fluentui/react-components";
 import Fabric48Color from "@fabric-msft/svg-icons/Fabric48Color";
 import { SplashScreenButton } from "Explorer/SplashScreen/SplashScreenButton";
@@ -20,6 +24,23 @@ import { t } from "Localization/t";
 import React, { useCallback, useRef, useState } from "react";
 
 const describeError = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+const useStyles = makeStyles({
+  surface: { padding: tokens.spacingHorizontalXXXL },
+  content: {
+    display: "flex",
+    flexDirection: "column",
+    gap: tokens.spacingVerticalM,
+  },
+  label: { padding: 0 },
+  containerList: {
+    maxHeight: "min(240px, 35vh)",
+    border: `${tokens.strokeWidthThin} solid ${tokens.colorNeutralStroke1}`,
+    borderRadius: tokens.borderRadiusMedium,
+  },
+  createContainerLink: { display: "block", marginTop: tokens.spacingVerticalS },
+  actions: { marginTop: tokens.spacingVerticalL },
+});
 
 export interface ReverseEtlHomeContainer {
   id: string;
@@ -34,9 +55,15 @@ export interface ReverseEtlHomeDatabase {
 interface ReverseEtlHomeButtonProps {
   databases: ReverseEtlHomeDatabase[];
   onError: (error: unknown) => void;
+  onCreateContainer: (databaseId: string) => Promise<void>;
 }
 
-export const ReverseEtlHomeButton: React.FC<ReverseEtlHomeButtonProps> = ({ databases, onError }) => {
+export const ReverseEtlHomeButton: React.FC<ReverseEtlHomeButtonProps> = ({
+  databases,
+  onError,
+  onCreateContainer,
+}) => {
+  const styles = useStyles();
   const [open, setOpen] = useState(false);
   const [databaseId, setDatabaseId] = useState("");
   const [containerId, setContainerId] = useState("");
@@ -91,6 +118,11 @@ export const ReverseEtlHomeButton: React.FC<ReverseEtlHomeButtonProps> = ({ data
     }
   };
 
+  const closePicker = () => {
+    ++loadRequest.current;
+    setLoading(false);
+    setOpen(false);
+  };
   const selectedDatabase = databases.find((database) => database.id === databaseId);
   const selectedContainer = containers.find((container) => container.id === containerId);
 
@@ -106,20 +138,22 @@ export const ReverseEtlHomeButton: React.FC<ReverseEtlHomeButtonProps> = ({ data
       <Dialog
         open={open}
         onOpenChange={(_, data) => {
-          setOpen(data.open);
+          if (!data.open) {
+            closePicker();
+          }
         }}
       >
-        <DialogSurface>
+        <DialogSurface className={styles.surface}>
           <DialogBody>
             <DialogTitle>{t("reverseEtl.home.title")}</DialogTitle>
-            <DialogContent>
+            <DialogContent className={styles.content}>
               <Text block>{t("reverseEtl.home.instructions")}</Text>
               {error !== undefined && (
                 <MessageBar intent="error">
                   <MessageBarBody>{describeError(error)}</MessageBarBody>
                 </MessageBar>
               )}
-              <Field label={t("reverseEtl.home.database")}>
+              <Field label={{ children: t("reverseEtl.home.database"), className: styles.label }}>
                 <Dropdown
                   inlinePopup
                   value={selectedDatabase?.id ?? ""}
@@ -137,37 +171,58 @@ export const ReverseEtlHomeButton: React.FC<ReverseEtlHomeButtonProps> = ({ data
                   ))}
                 </Dropdown>
               </Field>
-              <Field label={t("reverseEtl.home.container")}>
-                <Dropdown
-                  inlinePopup
-                  disabled={!databaseId || loading}
-                  value={selectedContainer?.id ?? ""}
-                  selectedOptions={containerId ? [containerId] : []}
-                  onOptionSelect={(_, data) => setContainerId(data.optionValue ?? "")}
-                >
-                  {containers.map((container) => (
-                    <Option key={container.id} value={container.id}>
-                      {container.id}
-                    </Option>
-                  ))}
-                </Dropdown>
+              <Field label={{ children: t("reverseEtl.home.container"), className: styles.label }}>
+                {(fieldProps) => (
+                  <>
+                    <Listbox
+                      {...fieldProps}
+                      key={databaseId}
+                      className={styles.containerList}
+                      aria-disabled={!selectedDatabase || undefined}
+                      tabIndex={selectedDatabase ? 0 : -1}
+                      selectedOptions={containerId ? [containerId] : []}
+                      onOptionSelect={(_, { optionValue }) => setContainerId(optionValue ?? "")}
+                    >
+                      {containers.map((container) => (
+                        <Option key={container.id} value={container.id}>
+                          {container.id}
+                        </Option>
+                      ))}
+                    </Listbox>
+                    <Link
+                      className={styles.createContainerLink}
+                      href="#"
+                      aria-disabled={!selectedDatabase}
+                      tabIndex={selectedDatabase ? 0 : -1}
+                      onClick={(event) => {
+                        event.preventDefault();
+                        if (selectedDatabase) {
+                          closePicker();
+                          void onCreateContainer(selectedDatabase.id).catch(onError);
+                        }
+                      }}
+                    >
+                      {t("reverseEtl.home.createContainer")}
+                    </Link>
+                  </>
+                )}
               </Field>
               {loading && <Spinner size="small" label={t("reverseEtl.home.loadingContainers")} />}
             </DialogContent>
-            <DialogActions>
+            <DialogActions className={styles.actions}>
               <Button
                 appearance="primary"
                 disabled={!selectedContainer}
                 onClick={() => {
                   if (selectedContainer) {
-                    setOpen(false);
+                    closePicker();
                     selectedContainer.open();
                   }
                 }}
               >
                 {t("reverseEtl.home.open")}
               </Button>
-              <Button onClick={() => setOpen(false)}>{t("common.cancel")}</Button>
+              <Button onClick={closePicker}>{t("common.cancel")}</Button>
             </DialogActions>
           </DialogBody>
         </DialogSurface>

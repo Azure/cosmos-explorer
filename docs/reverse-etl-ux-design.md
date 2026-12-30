@@ -11,7 +11,9 @@ Azure Cosmos DB container. APIs, permissions and the credential decision are in
 ## 1. Summary
 
 - **Entry points:** container context menu and the Home card, "Copy data from Fabric OneLake". The Home card asks
-  for the destination database and container before opening the management tab.
+  for the destination database and container before opening the management tab. The container picker is a scrollable
+  list, with a **Create new container** link below it. The link opens the standard form with the database preselected;
+  after creation, Data Explorer opens the new container's management tab and copy job wizard.
 - **Management tab:** lists every copy job that writes to this container, whoever created it. Fabric is the system
   of record.
 - **Create pane:** a right-side pane with one step at a time, with Back, Next and Cancel. Not one long form, not a

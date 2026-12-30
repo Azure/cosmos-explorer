@@ -47,30 +47,15 @@ The Cosmos emulator currently only runs in Windows environments. You can still d
 - Visit: https://ms.portal.azure.com/?dataExplorerSource=https%3A%2F%2Flocalhost%3A1234%2Fexplorer.html
 - You may have to manually visit https://localhost:1234/explorer.html first and click through any SSL certificate warnings
 
-### Reverse ETL API checks (opt-in)
+### Copy data from Fabric OneLake (opt-in)
 
 Add `feature.enableReverseEtl=true` to the Explorer URL (the `dataExplorerSource`
 iframe URL when using Azure Portal). For example:
 `https://localhost:1234/hostedExplorer.html?feature.enableReverseEtl=true`.
 For a public-cloud NoSQL account, open a container's **...** menu and select
-**Reverse ETL**. The pane has one button per Fabric or OneLake API that Reverse
-ETL needs, grouped in the order the feature uses them: workspace and source,
-column data types, Cosmos DB connection, and copy job. Each button shows the
-delegated scope it exercises, and a green check with a short result or the
-HTTP error and request ID. Dropdowns appear when a step needs a selection
-(workspace, lakehouse or warehouse, table, connection credential). No data is
-copied into the container.
-
-The create checks make real items named `Reverse ETL test …` in the selected
-workspace (a Cosmos DB connection and a copy job); use the matching delete
-checks to remove them. **Update copy job definition** configures the test copy
-job as a one-off batch upsert of the selected lakehouse table into this
-container, through a Cosmos DB connection whose host matches this account, so
-**Run now** writes real documents. **Get copy job definition** shows the
-decoded definition of any copy job in the workspace, for example one set up in
-the Fabric UI. Column data types come from the OneLake table API,
-which only accepts Azure Storage tokens; all other checks use a Fabric token.
-For a workspace identity, **Check workspace identity access** reads the account's Cosmos DB role assignments through ARM. **Grant write access** assigns Cosmos DB Built-in Data Contributor on just this container. You need permission to create role assignments on the account. Schedules aren't covered yet.
+**Copy data from Fabric OneLake** to open the **OneLake copy jobs** tab.
+Select **New copy job** to configure a copy from a Fabric lakehouse or warehouse.
+Running the job writes real documents to the selected container.
 
 Standalone Explorer requires Microsoft Entra sign-in; Portal uses the current
 account/tenant hints and the existing MSAL client. Both first attempt silent
@@ -83,18 +68,8 @@ client for these delegated scopes. Until that is deployed, token requests fail
 with `AADSTS65002`. See
 [docs/reverse-etl-fabric-fpa-plan.md](docs/reverse-etl-fabric-fpa-plan.md).
 
-To test before then, run the dev server (`npm start`): development builds show
-**Development: test tokens** fields in the pane. Paste tokens from
-`az account get-access-token --resource https://api.fabric.microsoft.com --query accessToken -o tsv`
-and
-`az account get-access-token --resource https://storage.azure.com --query accessToken -o tsv`.
-Each token must have the matching audience and not be expired; it is kept in
-memory only and is used instead of sign-in until it expires (about an hour),
-you clear it, or the page reloads. The fields are compiled out of production
-builds. All builds call the production Fabric and OneLake hosts.
-
 Emulator, embedded Fabric, sovereign clouds, and connection-string-only sessions
-are not supported. Closing the pane cancels outstanding requests.
+are not supported.
 
 ### Testing
 

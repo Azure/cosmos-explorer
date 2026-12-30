@@ -163,6 +163,7 @@ interface CopyJobsTabProps {
   databaseId: string;
   containerId: string;
   autoOpenDraft?: boolean;
+  openNewJobOnMount?: boolean;
   onCommandBarButtonsChange?: (buttons: CommandButtonComponentProps[]) => void;
 }
 
@@ -269,6 +270,7 @@ export const CopyJobsTab: React.FC<CopyJobsTabProps> = ({
   databaseId,
   containerId,
   autoOpenDraft = true,
+  openNewJobOnMount = false,
   onCommandBarButtonsChange,
 }) => {
   const styles = useStyles();
@@ -289,7 +291,7 @@ export const CopyJobsTab: React.FC<CopyJobsTabProps> = ({
   const [pendingRunRetry, setPendingRunRetry] = useState<PendingRunRetry>();
   const [draft, setDraft] = useState<CopyJobDraftV1>();
   const [promptOpen, setPromptOpen] = useState(false);
-  const [autoOpen, setAutoOpen] = useState<{ draft?: CopyJobDraftV1 }>();
+  const [autoOpen, setAutoOpen] = useState<{ draft?: CopyJobDraftV1 } | undefined>(openNewJobOnMount ? {} : undefined);
   const actionsLabel = t("containerCopy.monitorJobs.columns.actions");
   const getTarget = useCallback(
     () => ({
@@ -497,14 +499,14 @@ export const CopyJobsTab: React.FC<CopyJobsTabProps> = ({
           setScanning(false);
           if (firstScan.current) {
             firstScan.current = false;
-            if (!found && !failed && autoOpenDraft) {
+            if (!found && !failed && autoOpenDraft && !openNewJobOnMount) {
               setAutoOpen({ draft: currentDraft });
             }
           }
         }
       }
     },
-    [autoOpenDraft, getTarget, readLatest, showError],
+    [autoOpenDraft, getTarget, openNewJobOnMount, readLatest, showError],
   );
 
   useEffect(() => {

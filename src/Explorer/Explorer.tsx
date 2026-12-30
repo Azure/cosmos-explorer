@@ -34,7 +34,7 @@ import { logConsoleError, logConsoleInfo } from "../Utils/NotificationConsoleUti
 import "./ComponentRegisterer";
 import { DialogProps, useDialog } from "./Controls/Dialog";
 import { useCommandBar } from "./Menus/CommandBar/CommandBarComponentAdapter";
-import { AddCollectionPanel } from "./Panes/AddCollectionPanel/AddCollectionPanel";
+import { AddCollectionPanel, AddCollectionPanelProps } from "./Panes/AddCollectionPanel/AddCollectionPanel";
 import { CassandraAddCollectionPane } from "./Panes/CassandraAddCollectionPane/CassandraAddCollectionPane";
 import { ExecuteSprocParamsPane } from "./Panes/ExecuteSprocParamsPane/ExecuteSprocParamsPane";
 import { UploadItemsPane } from "./Panes/UploadItemsPane/UploadItemsPane";
@@ -470,6 +470,7 @@ export default class Explorer {
     options: {
       databaseId?: string;
       isQuickstart?: boolean;
+      onSubmitSuccess?: AddCollectionPanelProps["onSubmitSuccess"];
     } = {},
   ): Promise<void> {
     if (userContext.apiType === "Cassandra") {

@@ -67,7 +67,11 @@ export interface AddCollectionPanelProps {
   databaseId?: string;
   isQuickstart?: boolean;
   isCopyJobFlow?: boolean;
-  onSubmitSuccess?: (collectionData: { databaseId: string; collectionId: string }) => void;
+  onSubmitSuccess?: (collectionData: {
+    databaseId: string;
+    collectionId: string;
+    collection?: DataModels.Collection;
+  }) => void;
   targetAccountOverride?: AccountOverride;
   externalDatabaseOptions?: IDropdownOption[];
 }
@@ -1364,7 +1368,7 @@ export class AddCollectionPanel extends React.Component<AddCollectionPanelProps,
     this.setState({ isExecuting: true });
 
     try {
-      await createCollection(createCollectionParams);
+      const collection = await createCollection(createCollectionParams);
       if (!this.props.isCopyJobFlow) {
         await this.props.explorer.refreshAllDatabases();
       }
@@ -1394,6 +1398,7 @@ export class AddCollectionPanel extends React.Component<AddCollectionPanelProps,
       } else {
         TelemetryProcessor.traceSuccess(Action.CreateCollection, telemetryData, startKey);
         useSidePanel.getState().closeSidePanel();
+        this.props.onSubmitSuccess?.({ databaseId, collectionId, collection });
       }
     } catch (error) {
       const rawMessage: string = getErrorMessage(error);

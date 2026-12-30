@@ -61,7 +61,7 @@ const draft: CopyJobDraftV1 = {
 
 const scriptScan = (...events: CopyJobScanEvent[]) =>
   jest.mocked(scanCopyJobs).mockImplementationOnce(async (_token, _target, emit) => events.forEach(emit));
-const renderTab = (autoOpenDraft = true) => {
+const renderTab = (autoOpenDraft = true, openNewJobOnMount = false) => {
   const Harness = () => {
     const [buttons, setButtons] = React.useState<CommandButtonComponentProps[]>([]);
     return (
@@ -82,6 +82,7 @@ const renderTab = (autoOpenDraft = true) => {
           databaseId="sales"
           containerId="orders"
           autoOpenDraft={autoOpenDraft}
+          openNewJobOnMount={openNewJobOnMount}
           onCommandBarButtonsChange={setButtons}
         />
       </>
@@ -108,6 +109,18 @@ beforeEach(() => {
   jest.mocked(acquireToken).mockResolvedValue("token");
   jest.mocked(listJobInstances).mockResolvedValue([]);
   jest.mocked(loadDraft).mockReturnValue(undefined);
+});
+
+it("opens the new copy job wizard explicitly without waiting for a successful scan", async () => {
+  jest.mocked(acquireToken).mockRejectedValue(new Error("Fabric unavailable"));
+  renderTab(true, true);
+  await waitFor(() => expect(mockOpenSidePanel).toHaveBeenCalledTimes(1));
+  expect(mockOpenSidePanel.mock.calls[0][1].props).toMatchObject({
+    target: { databaseId: "sales", containerId: "orders" },
+    draft: undefined,
+  });
+  expect(await screen.findByText("Fabric unavailable")).toBeVisible();
+  expect(mockOpenSidePanel).toHaveBeenCalledTimes(1);
 });
 
 it("shows a saved draft and discards it from the banner", async () => {

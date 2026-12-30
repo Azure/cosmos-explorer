@@ -12,12 +12,14 @@ import {
   Text,
 } from "@fluentui/react";
 import { makeStyles, shorthands } from "@fluentui/react-components";
+import { readCollections } from "Common/dataAccess/readCollections";
 import { sendMessage } from "Common/MessageHandler";
 import { MessageTypes } from "Contracts/ExplorerContracts";
 import { TerminalKind } from "Contracts/ViewModels";
 import { SplashScreenButton } from "Explorer/SplashScreen/SplashScreenButton";
 import { ReverseEtlHomeButton } from "Explorer/SplashScreen/ReverseEtlHomeButton";
 import { openReverseEtlCopyJobsTab } from "Explorer/Tabs/ReverseEtlCopyJobsTab";
+import Collection from "Explorer/Tree/Collection";
 import { reportError } from "Explorer/ReverseEtl/reportError";
 import { Keys, t } from "Localization";
 import { Action } from "Shared/Telemetry/TelemetryConstants";
@@ -245,13 +247,35 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ explorer }) => {
   const reverseEtlDatabases = useDatabases.getState().databases.map((database) => ({
     id: database.id(),
     loadContainers: async () => {
-      await database.loadCollections();
-      return (database.collections() ?? []).map((collection) => ({
-        id: collection.id(),
-        open: () => openReverseEtlCopyJobsTab(collection),
-      }));
+      const collections = await readCollections(database.id());
+      return collections
+        .sort((a, b) => a.id.localeCompare(b.id))
+        .map((resource) => ({
+          id: resource.id,
+          open: () =>
+            openReverseEtlCopyJobsTab(
+              database.findCollectionWithId(resource.id) ?? new Collection(container, database.id(), resource),
+            ),
+        }));
     },
   }));
+  const reportReverseEtlError = (error: unknown) => reportError(t("reverseEtl.home.title"), error);
+  const createReverseEtlContainer = (databaseId: string) =>
+    container.onNewCollectionClicked({
+      databaseId,
+      onSubmitSuccess: ({ databaseId, collectionId, collection }) => {
+        const destination =
+          useDatabases.getState().findDatabaseWithId(databaseId)?.findCollectionWithId(collectionId) ??
+          (collection && new Collection(container, databaseId, collection));
+        if (destination) {
+          openReverseEtlCopyJobsTab(destination, { openNewJobOnMount: true });
+        } else {
+          reportReverseEtlError(
+            new Error(t("reverseEtl.home.createdContainerUnavailable", { container: collectionId })),
+          );
+        }
+      },
+    });
 
   const getSplashScreenButtons = (): JSX.Element => {
     if (userContext.apiType === "SQL") {
@@ -285,7 +309,8 @@ export const SplashScreen: React.FC<SplashScreenProps> = ({ explorer }) => {
             {showReverseEtl ? (
               <ReverseEtlHomeButton
                 databases={reverseEtlDatabases}
-                onError={(error) => reportError(t("reverseEtl.home.title"), error)}
+                onError={reportReverseEtlError}
+                onCreateContainer={createReverseEtlContainer}
               />
             ) : (
               <SplashScreenButton
