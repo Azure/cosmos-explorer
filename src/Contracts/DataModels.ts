@@ -295,6 +295,7 @@ export interface MaterializedViewDefinition {
   definition: string;
   sourceCollectionId: string;
   sourceCollectionRid?: string;
+  resourceId?: string;
 }
 
 export interface PartitionKey {
